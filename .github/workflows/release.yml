@@ -1,0 +1,85 @@
+name: Neue Version veröffentlichen
+
+# Start: Actions > "Neue Version veröffentlichen" > Run workflow > Version eintragen (z. B. 1.0.1)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versionsnummer, z. B. 1.0.1 (muss höher sein als die letzte)"
+        required: true
+      notes:
+        description: "Was ist neu? (optional)"
+        required: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: atemschutz-app
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version bestimmen
+        id: v
+        run: |
+          V="${{ github.event.inputs.version }}"
+          [ -z "$V" ] && V="${GITHUB_REF_NAME#v}"
+          if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version muss wie 1.2.3 aussehen, war: $V"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Signierschlüssel prüfen
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS" ]; then echo "Secret KEYSTORE_BASE64 fehlt. Siehe README, Abschnitt Releases."; exit 1; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+
+      - name: Version in die App schreiben
+        run: sed -i "s/__APP_VERSION__/${{ steps.v.outputs.version }}/" www/index.html
+
+      - run: npm ci
+      - run: npx cap sync android
+
+      - name: APK bauen und signieren
+        env:
+          APP_VERSION: ${{ steps.v.outputs.version }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/atemschutz-${APP_VERSION}.apk"
+
+      - name: Webserver-Paket bauen
+        run: |
+          sh scripts/build-web.sh
+          cd webserver && zip -qr "$GITHUB_WORKSPACE/atemschutz-webserver-${{ steps.v.outputs.version }}.zip" . -x config.php "data/*.sqlite"
+
+      - name: Release anlegen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Atemschutz ${{ steps.v.outputs.version }}
+          body: ${{ github.event.inputs.notes }}
+          make_latest: true
+          files: |
+            atemschutz-${{ steps.v.outputs.version }}.apk
+            atemschutz-webserver-${{ steps.v.outputs.version }}.zip
