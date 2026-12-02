@@ -1,0 +1,19 @@
+{
+  "name": "atemschutz-ueberwachung",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Atemschutzüberwachung für das Einsatztablet, offline-fähig mit Server-Abgleich",
+  "scripts": {
+    "web": "sh scripts/build-web.sh",
+    "sync": "cap sync android",
+    "apk": "cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "7.1.0",
+    "@capacitor/android": "7.6.9",
+    "@capacitor/core": "7.6.9"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.9"
+  }
+}

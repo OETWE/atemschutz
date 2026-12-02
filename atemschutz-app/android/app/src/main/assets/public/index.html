@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f7f8">
+<title>Atemschutzüberwachung</title>
+<style>
+@font-face { font-family: "Plex"; src: url("fonts/plex-300.woff2") format("woff2"); font-weight: 300; font-display: swap; }
+@font-face { font-family: "Plex"; src: url("fonts/plex-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex"; src: url("fonts/plex-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Plex"; src: url("fonts/plex-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+/* Layout: eine ruhige Spalte. Schwarz auf Weiß, Farbe nur für Zustände. Im Einsatz, Als Nächstes, Zurück. */
+:root {
+  --bg: #f6f7f8; --fg: #121417; --muted: #6a7077; --line: #dfe2e6; --field: #ffffff;
+  --warn: #8f5400; --warn-bg: #fff1cf; --crit: #c0211a; --crit-bg: #fde8e6; --ok: #1d7148;
+  --sans: "Plex", "IBM Plex Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1113; --fg: #eceef0; --muted: #9097a0; --line: #2a2e33; --field: #171a1d;
+  --warn: #f0b43c; --warn-bg: #2b2210; --crit: #ff6b60; --crit-bg: #321513; --ok: #4cc38a;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0f1113; --fg: #eceef0; --muted: #9097a0; --line: #2a2e33; --field: #171a1d;
+  --warn: #f0b43c; --warn-bg: #2b2210; --crit: #ff6b60; --crit-bg: #321513; --ok: #4cc38a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 16px/1.45 var(--sans); font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+[hidden] { display: none !important; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; font-weight: 500; line-height: 1.2; }
+.wrap { max-width: 720px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding-block: 14px 6px; flex-wrap: wrap; }
+.top h1 { font-size: 1rem; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.clock { color: var(--muted); white-space: nowrap; }
+.clock b { color: var(--fg); font-weight: 500; }
+.navrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+nav { display: flex; gap: 20px; }
+nav button { border: 0; background: none; padding: 10px 0; min-height: 44px; color: var(--muted); border-bottom: 2px solid transparent; }
+nav button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--fg); }
+#sync { font-size: .85rem; color: var(--muted); border: 0; background: none; padding: 6px 0; text-align: right; }
+#sync::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: 1px; }
+#sync[data-s="ok"]::before { background: var(--ok); }
+#sync[data-s="offline"]::before, #sync[data-s="busy"]::before { background: var(--muted); }
+#sync[data-s="err"] { color: var(--warn); }
+#sync[data-s="err"]::before { background: var(--warn); }
+
+main { padding-block: 20px 64px; display: grid; gap: 32px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; color: var(--muted); }
+.meta select { min-height: 40px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); padding: 0 8px; width: auto; }
+.meta label { display: flex; gap: 8px; align-items: center; }
+.alert { padding: 10px 12px; border-radius: 4px; background: var(--crit-bg); color: var(--crit); font-weight: 500; }
+
+section { display: grid; gap: 12px; }
+section > h2 { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.list { display: grid; gap: 12px; }
+.empty { color: var(--muted); margin: 0; }
+
+.t { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: grid; gap: 10px; min-width: 0; }
+.t[data-lage="abfrage"] { background: var(--warn-bg); border-color: transparent; }
+.t[data-lage="kontakt"], .t[data-lage="ueber"], .t[data-lage="notfall"] { background: var(--crit-bg); border-color: transparent; }
+.th { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+.th h3 { font-size: 1.15rem; min-width: 0; overflow-wrap: anywhere; }
+.st { font-weight: 600; white-space: nowrap; }
+.t[data-lage="ok"] .st { color: var(--ok); }
+.t[data-lage="abfrage"] .st { color: var(--warn); }
+.t[data-lage="kontakt"] .st, .t[data-lage="ueber"] .st, .t[data-lage="notfall"] .st { color: var(--crit); }
+.ziel, .sub, .small { color: var(--muted); }
+.small { font-size: .9rem; }
+.time { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.big { font-size: 3.4rem; font-weight: 300; line-height: 1; letter-spacing: -.02em; }
+.t[data-lage="ueber"] .big { color: var(--crit); font-weight: 400; }
+.track { position: relative; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.track i { position: absolute; inset: 0 auto 0 0; background: var(--fg); }
+.track u { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bg); }
+.ppl { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.ppl span { overflow-wrap: anywhere; }
+.ppl b { font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.row .b { flex: 1 1 88px; padding: 0 10px; }
+.b { min-height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font-weight: 500; }
+.b.pri { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.b.red { color: var(--crit); border-color: var(--crit); background: transparent; }
+.link { white-space: nowrap; border: 0; background: none; padding: 8px 0; min-height: 40px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.link.red { color: var(--crit); }
+details.more summary { color: var(--muted); cursor: pointer; min-height: 36px; display: flex; align-items: center; list-style: none; }
+details.more summary::-webkit-details-marker { display: none; }
+details.more summary::after { content: " +"; margin-left: 4px; }
+details.more[open] summary::after { content: " −"; }
+details.more .row { margin-top: 4px; }
+
+.next { border: 2px solid var(--fg); }
+.queue { display: grid; }
+.queue div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.queue div span { min-width: 0; overflow-wrap: anywhere; }
+.done div { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.done div:first-child { border-top: 0; }
+.done b { font-weight: 500; flex: 1 1 140px; }
+.start { display: grid; gap: 12px; max-width: 480px; }
+
+.log { display: grid; }
+.log div { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.log div:first-child { border-top: 0; }
+.log time { color: var(--muted); }
+.log p { margin: 0; overflow-wrap: anywhere; }
+.log p span { color: var(--muted); }
+.log p em { font-style: normal; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--fg); border-radius: 3px; padding: 0 4px; margin-right: 6px; }
+.funk { display: grid; gap: 8px; padding: 14px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
+.funkhead { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.funkhead time { font-size: 1.4rem; font-weight: 500; }
+.funkhead time.wait { font-size: .9rem; font-weight: 400; color: var(--muted); }
+.funkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.funk select { width: auto; max-width: 100%; }
+.set { display: grid; gap: 28px; }
+.set p { margin: 0; color: var(--muted); max-width: 60ch; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field > span, .lbl { font-size: .85rem; color: var(--muted); }
+input[type], select { width: 100%; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); }
+.addrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.plist div { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); }
+.plist div:first-child { border-top: 0; }
+
+dialog { border: 0; border-radius: 8px; padding: 0; background: var(--bg); color: var(--fg); width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+dialog form, dialog .dbody { display: grid; gap: 16px; padding: 20px; }
+dialog h2 { font-size: 1.2rem; }
+.tr { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; }
+.tr .tneu { grid-column: 1 / -1; }
+.pf { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; align-items: center; }
+.pf label { overflow-wrap: anywhere; }
+.pf input { min-height: 56px; font-size: 1.6rem; text-align: center; }
+.err { color: var(--crit); font-weight: 500; min-height: 1.4em; }
+.err:empty { display: none; }
+.dacts { display: flex; gap: 8px; flex-wrap: wrap; }
+.dacts .b { flex: 1 1 120px; }
+.login { display: grid; gap: 14px; max-width: 400px; margin: 8vh auto 0; }
+.login h2 { font-size: 1.5rem; font-weight: 500; }
+.login p { margin: 0; color: var(--muted); }
+.ulist div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ulist div:first-child { border-top: 0; }
+.ulist .pwrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; padding: 0; border: 0; }
+.konto { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+@media (max-width: 420px) { .big { font-size: 3rem; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top"><h1 id="einsatzInfo">Atemschutzüberwachung</h1><div class="clock"><b id="uhr">--:--</b><span id="eDauer"></span></div></div>
+    <div class="navrow">
+      <nav role="tablist" aria-label="Ansicht">
+        <button role="tab" id="tabTafel" data-view="tafel">Tafel</button>
+        <button role="tab" id="tabLog" data-view="log">Protokoll</button>
+        <button role="tab" id="tabSet" data-view="set">Einstellungen</button>
+      </nav>
+      <button id="sync" data-s="offline" title="Jetzt synchronisieren">Nur auf diesem Gerät</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <form id="viewLogin" class="login" hidden novalidate autocomplete="on">
+    <h2 id="lTitel">Anmelden</h2>
+    <p id="lText">Mit deinem Konto. Danach bleibt dieses Gerät angemeldet und arbeitet auch ohne Netz.</p>
+    <label class="field" id="lServerBox"><span>Adresse der Schnittstelle</span><input id="lServer" type="url" inputmode="url" autocomplete="off" placeholder="http://10.0.0.253:8090/api.php"></label>
+    <label class="field"><span>Name</span><input id="lName" type="text" autocomplete="username"></label>
+    <label class="field"><span>Passwort</span><input id="lPass" type="password" autocomplete="current-password"></label>
+    <label class="field" id="lPass2Box" hidden><span>Passwort wiederholen</span><input id="lPass2" type="password" autocomplete="new-password"></label>
+    <div class="err" id="lErr" role="alert"></div>
+    <div><button class="b pri" id="lBtn">Anmelden</button></div>
+    <div><button type="button" class="link" id="lLokal">Ohne Konto nur auf diesem Gerät arbeiten</button></div>
+  </form>
+
+  <div id="viewTafel" style="display:grid;gap:32px">
+    <div id="startBox" class="start" hidden>
+      <section><h2>Kein laufender Einsatz</h2>
+        <label class="field"><span>Bezeichnung und Ort</span><input id="startName" type="text" autocomplete="off" placeholder="z. B. Zimmerbrand, Hauptstraße 4"></label>
+        <div><button class="b pri" id="btnStart">Einsatz beginnen</button></div>
+      </section>
+    </div>
+    <div id="board" style="display:grid;gap:32px">
+      <div style="display:grid;gap:12px">
+        <div id="alerts" style="display:grid;gap:8px"></div>
+        <div class="meta">
+          <label for="rt">Rettungstrupp
+            <select id="rt"><option value="offen">nicht gemeldet</option><option value="anfahrt">auf Anfahrt</option><option value="bereit">bereit</option></select>
+          </label>
+          <span id="summe"></span>
+          <button class="link" id="btnTon">Ton ein</button>
+        </div>
+      </div>
+      <section><h2>Im Einsatz</h2><div class="list" id="aktiv"></div></section>
+      <section><h2>Als Nächstes</h2><div class="list" id="naechste"></div></section>
+      <section id="doneBlock" hidden><h2>Zurück</h2><div class="done" id="doneList"></div></section>
+    </div>
+  </div>
+
+  <div id="viewLog" hidden style="display:grid;gap:16px">
+    <label class="field"><span>Einsatz</span><select id="logEinsatz"></select></label>
+    <form class="funk" id="funkForm" novalidate autocomplete="off">
+      <div class="funkhead"><span class="lbl">Funkspruch</span><time id="funkZeit" class="wait">Zeit wird beim Tippen gesetzt</time></div>
+      <select id="funkVon" aria-label="Von wem"></select>
+      <div class="funkrow"><input id="funkText" type="text" aria-label="Funkspruch" placeholder="Was wurde gefunkt?" enterkeyhint="send"><button class="b pri">Eintragen</button></div>
+    </form>
+    <div class="row"><button class="b" id="btnCopy">Kopieren</button></div>
+    <span id="copyMsg" class="small" role="status"></span>
+    <div class="log" id="logList"></div>
+  </div>
+
+  <div id="viewSet" hidden class="set">
+    <section id="setEinsatz"><h2>Einsatz</h2>
+      <label class="field"><span>Bezeichnung und Ort</span><input id="sEinsatz" type="text" autocomplete="off"></label>
+      <div><button class="b red" id="btnEnde">Einsatz beenden</button></div>
+    </section>
+    <section><h2>Geräteträger</h2>
+      <p>Stehen beim Vorbereiten eines Trupps im Auswahlmenü und werden mit allen Geräten abgeglichen.</p>
+      <div class="addrow"><input id="sNeu" type="text" aria-label="Name" placeholder="Name" autocomplete="off"><button class="b pri" id="sNeuBtn">Anlegen</button></div>
+      <div class="plist" id="sListe"></div>
+    </section>
+    <section><h2>Einsatzzeit</h2>
+      <label class="field" style="max-width:200px"><span>Standard in Minuten</span><input id="sStd" type="number" inputmode="numeric" min="1" max="120"></label>
+    </section>
+    <section><h2>Konto</h2>
+      <div class="konto"><span id="kName"></span><button class="b" id="kAbmelden">Abmelden</button></div>
+      <p id="sStatus"></p>
+      <div class="addrow" id="kPwBox"><input id="kPw" type="password" autocomplete="new-password" aria-label="Neues Passwort" placeholder="Neues Passwort (mind. 8 Zeichen)"><button class="b" id="kPwBtn">Ändern</button></div>
+      <p id="kMsg" role="status"></p>
+    </section>
+    <section id="adminBox" hidden><h2>Benutzer</h2>
+      <p>Neue Konten für die Atemschutzüberwacher. Nur mit Netz zum Server.</p>
+      <div class="ulist" id="uListe"></div>
+      <div style="display:grid;gap:8px">
+        <input id="uName" type="text" autocomplete="off" aria-label="Name" placeholder="Name">
+        <input id="uPass" type="password" autocomplete="new-password" aria-label="Passwort" placeholder="Passwort (mind. 8 Zeichen)">
+        <select id="uRolle" aria-label="Rolle"><option value="user">Benutzer</option><option value="admin">Administrator</option></select>
+        <div><button class="b pri" id="uAdd">Konto anlegen</button></div>
+      </div>
+      <p id="uMsg" role="status"></p>
+    </section>
+    <section><h2>Hinweis</h2>
+      <p>Abläufe nach ÖBFV Heft 122. Hilfsmittel, kein Ersatz für Formblatt oder Dienstanweisung. Warnt nur, solange die App offen ist.</p>
+      <p id="appVersion"></p>
+    </section>
+  </div>
+</main>
+
+<dialog id="dlgTrupp" aria-labelledby="dtTitle">
+  <form id="formTrupp" novalidate>
+    <h2 id="dtTitle">Trupp vorbereiten</h2>
+    <label class="field"><span>Bezeichnung</span><input id="dName" type="text" autocomplete="off"></label>
+    <div class="field"><span class="lbl">Geräteträger und Druck in bar</span>
+      <div id="dTraeger" style="display:grid;gap:8px"></div>
+      <div><button type="button" class="link" id="dAddT">+ Weiterer Geräteträger</button></div>
+    </div>
+    <label class="field"><span>Einsatzzeit in Minuten</span><input id="dPlan" type="number" inputmode="numeric" min="1" max="120"></label>
+    <label class="field"><span>Auftrag</span><input id="dZiel" type="text" autocomplete="off"></label>
+    <div class="err" id="dErr" role="alert"></div>
+    <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b pri">Speichern</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgFunk" aria-labelledby="dfTitle">
+  <form id="formFunk" novalidate autocomplete="off">
+    <div class="funkhead"><h2 id="dfTitle"></h2><time id="dfZeit"></time></div>
+    <div class="funkrow"><input id="dfText" type="text" aria-label="Funkspruch" placeholder="Was wurde gefunkt?" enterkeyhint="send"><button class="b pri">Eintragen</button></div>
+    <div class="log" id="dfLog" style="max-height:40vh;overflow:auto"></div>
+    <div class="dacts"><button type="button" class="b" data-close>Schließen</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgDruck" aria-labelledby="ddTitle">
+  <form id="formDruck" novalidate>
+    <h2 id="ddTitle"></h2>
+    <div id="ddFelder" style="display:grid;gap:8px"></div>
+    <div class="err" id="ddErr" role="alert"></div>
+    <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b pri" id="ddSave"></button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgConfirm" aria-labelledby="dcTitle">
+  <div class="dbody">
+    <h2 id="dcTitle"></h2>
+    <p id="dcText" class="small" style="margin:0"></p>
+    <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button type="button" class="b pri" id="dcOk"></button></div>
+  </div>
+</dialog>
+
+<script src="capacitor.js"></script>
+<script>
+(function () {
+  "use strict";
+  var LS = "asu-v2", MIN = 60000;
+  var MS = [{ f: 1 / 3, label: "1/3" }, { f: 2 / 3, label: "2/3" }];
+  var $ = function (id) { return document.getElementById(id); };
+  var CAP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+  var soundOn = false, audio = null, lastBeep = 0, lastSig = "", wake = null, E = null, logSel = "";
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
+  function hm(ts) { var d = new Date(ts); return p2(d.getHours()) + ":" + p2(d.getMinutes()); }
+  function hms(ts) { return hm(ts) + ":" + p2(new Date(ts).getSeconds()); }
+  function mmss(ms) { var s = Math.floor(Math.abs(ms) / 1000); return p2(Math.floor(s / 60)) + ":" + p2(s % 60); }
+  function datum(ts) { var d = new Date(ts); return p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear(); }
+  function minOf(a) { return Math.min.apply(null, a); }
+
+  /* ---------- Datenhaltung: Dokumente mit Zeitstempel je Feld ---------- */
+  var DB = (function () {
+    try { var j = JSON.parse(localStorage.getItem(LS)); if (j && j.docs && j.meta) return j; } catch (e) {}
+    return { docs: {}, meta: { device: Math.random().toString(36).slice(2, 8), seq: 0, server: "", token: "", user: null, lokal: false, clock: 0, lastSync: 0 } };
+  })();
+  var storageOk = true;
+  function persist() { try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; } catch (e) { storageOk = false; } }
+  function clock() { DB.meta.clock = Math.max(Date.now(), DB.meta.clock + 1); return DB.meta.clock; }
+  function uid() { return DB.meta.device + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+  function put(c, i, patch) {
+    var col = DB.docs[c] || (DB.docs[c] = {}), x = col[i] || (col[i] = { d: {}, f: {} }), ts = clock();
+    for (var k in patch) { x.d[k] = patch[k]; x.f[k] = ts; }
+    x.dirty = ts;
+    persist(); syncSoon();
+  }
+  function view(i, x) { var o = { id: i }; for (var k in x.d) o[k] = x.d[k]; return o; }
+  function all(c) { var col = DB.docs[c] || {}, out = []; for (var i in col) if (!col[i].d.del) out.push(view(i, col[i])); return out; }
+  function get(c, i) { var x = (DB.docs[c] || {})[i]; return x && !x.d.del ? view(i, x) : null; }
+  function merge(r) {
+    var col = DB.docs[r.c] || (DB.docs[r.c] = {}), x = col[r.i] || (col[r.i] = { d: {}, f: {} }), ch = false;
+    for (var k in r.f) {
+      if (!(k in x.f) || r.f[k] > x.f[k]) { x.d[k] = r.d[k]; x.f[k] = r.f[k]; ch = true; }
+      if (r.f[k] > DB.meta.clock) DB.meta.clock = r.f[k];
+    }
+    return ch;
+  }
+  function dirtyDocs() {
+    var out = [];
+    for (var c in DB.docs) for (var i in DB.docs[c]) { var x = DB.docs[c][i]; if (x.dirty) out.push({ c: c, i: i, x: x, v: x.dirty }); }
+    return out;
+  }
+
+  /* ---------- Fachliche Sicht ---------- */
+  function cur() { return all("einsatz").filter(function (e) { return !e.closed; }).sort(function (a, b) { return b.start - a.start; })[0] || null; }
+  function cfg() { var c = get("config", "main") || {}; return { stdZeit: c.stdZeit || 30 }; }
+  function personen() { return all("person").map(function (p) { return p.name; }).sort(function (a, b) { return a.localeCompare(b, "de"); }); }
+  function trupps(e) {
+    if (!e) return [];
+    var reps = all("report");
+    return all("trupp").filter(function (t) { return t.einsatzId === e.id; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (t) {
+      t.reports = reps.filter(function (r) { return r.truppId === t.id; }).sort(function (a, b) { return a.t - b.t; });
+      t.ms = [!!t.ms0, !!t.ms1];
+      return t;
+    });
+  }
+  function logsOf(eid) { return all("log").filter(function (l) { return l.einsatzId === eid; }).sort(function (a, b) { return a.t - b.t; }); }
+  function log(who, msg, extra) { if (!E) return; var o = { einsatzId: E.id, t: Date.now(), who: who, msg: msg, by: DB.meta.user ? DB.meta.user.name : "" }; for (var k in extra) o[k] = extra[k]; put("log", uid(), o); }
+  function startWerte(t) { return t.traeger.map(function (x) { return x.druck; }); }
+  function letzteWerte(t) { return t.reports.length ? t.reports[t.reports.length - 1].werte : startWerte(t); }
+  function werteText(t, w) { return t.traeger.map(function (x, i) { return x.name + " " + w[i] + " bar"; }).join(", "); }
+  function byId(id) { return trupps(E).filter(function (t) { return t.id === id; })[0]; }
+
+  function lage(t, now) {
+    if (t.status !== "laeuft") return { k: t.status, rank: 9, text: "" };
+    var el = now - t.start, plan = t.planMin * MIN;
+    if (t.notfall) return { k: "notfall", rank: 0, text: "Notfall" };
+    if (el >= plan) return { k: "ueber", rank: 1, text: "Zeit abgelaufen" };
+    if (t.noContact) return { k: "kontakt", rank: 2, text: "Kein Kontakt" };
+    for (var i = 0; i < MS.length; i++) if (!t.ms[i] && el >= plan * MS[i].f) return { k: "abfrage", rank: 3, text: "Druck " + MS[i].label + " abfragen", ms: i };
+    return { k: "ok", rank: 4, text: "Im Einsatz" };
+  }
+  function naechsteAbfrage(t, now) {
+    var el = now - t.start, plan = t.planMin * MIN;
+    for (var i = 0; i < MS.length; i++) if (!t.ms[i]) return { label: MS[i].label, in: plan * MS[i].f - el };
+    return null;
+  }
+
+  /* ---------- Darstellung ---------- */
+  function aktivCard(t, now) {
+    var L = lage(t, now), w = letzteWerte(t), lr = t.reports[t.reports.length - 1];
+    var h = '<article class="t" data-id="' + t.id + '" data-lage="' + L.k + '">';
+    h += '<div class="th"><h3>' + esc(t.name) + '</h3><span class="st">' + esc(L.text) + "</span></div>";
+    if (t.ziel) h += '<div class="ziel">' + esc(t.ziel) + "</div>";
+    h += '<div class="time"><span class="big" data-f="rest"></span><span class="sub" data-f="sub"></span></div>';
+    h += '<div class="track"><i data-f="bar"></i><u style="left:33.33%"></u><u style="left:66.66%"></u></div>';
+    h += '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + w[i] + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
+    h += '<div class="row"><button class="b' + (L.k === "abfrage" || L.k === "kontakt" ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b' + (L.k === "ueber" ? " pri" : "") + '" data-a="zurueck">Zurück</button><button class="b" data-a="funk">Funk</button></div>';
+    h += '<details class="more"><summary>Mehr</summary><div class="row">';
+    if (L.k === "abfrage") h += '<button class="b" data-a="kontakt">Keine Antwort</button>';
+    h += '<button class="b red" data-a="notfall">' + (t.notfall ? "Notfall beenden" : "Notfall") + "</button>";
+    h += '<button class="b" data-a="plus">Start −1 min</button><button class="b" data-a="minus">Start +1 min</button></div></details>';
+    return h + "</article>";
+  }
+
+  function render() {
+    var now = Date.now(), offen = [];
+    document.querySelectorAll("details.more[open]").forEach(function (d) { var a = d.closest("[data-id]"); if (a) offen.push(a.dataset.id); });
+    E = cur();
+    $("startBox").hidden = !!E; $("board").hidden = !E; $("setEinsatz").hidden = !E;
+    $("einsatzInfo").textContent = E ? (E.name || "Einsatz ohne Bezeichnung") : "Atemschutzüberwachung";
+    var alle = trupps(E);
+
+    var aktiv = alle.filter(function (t) { return t.status === "laeuft"; }).sort(function (a, b) {
+      var d = lage(a, now).rank - lage(b, now).rank;
+      return d || (a.start + a.planMin * MIN) - (b.start + b.planMin * MIN);
+    });
+    $("aktiv").innerHTML = aktiv.length ? aktiv.map(function (t) { return aktivCard(t, now); }).join("") : '<p class="empty">Kein Trupp im Einsatz.</p>';
+
+    var q = alle.filter(function (t) { return t.status === "bereit"; }), h = "";
+    if (q.length) {
+      var n = q[0];
+      h += '<article class="t next" data-id="' + n.id + '"><div class="th"><h3>' + esc(n.name) + '</h3><span class="small">' + n.planMin + " min</span></div>";
+      if (n.ziel) h += '<div class="ziel">' + esc(n.ziel) + "</div>";
+      h += '<div class="ppl">' + n.traeger.map(function (x) { return "<span>" + esc(x.name) + " <b>" + x.druck + "</b></span>"; }).join("") + '<span class="small">bar</span></div>';
+      h += '<div class="row"><button class="b pri" data-a="start">Lungenautomat angeschlossen</button></div>';
+      h += '<div class="row" style="gap:16px"><button class="link" data-a="edit">Bearbeiten</button><button class="link red" data-a="del">Entfernen</button></div></article>';
+      if (q.length > 1) h += '<div class="queue">' + q.slice(1).map(function (t) {
+        return '<div data-id="' + t.id + '"><span>' + esc(t.name) + ' <span class="small">' + esc(t.traeger.map(function (x) { return x.name; }).join(", ")) + '</span></span><span style="display:flex;gap:14px"><button class="link" data-a="vor">Vorziehen</button><button class="link" data-a="edit">Bearbeiten</button></span></div>';
+      }).join("") + "</div>";
+    } else h += '<p class="empty">Kein Trupp vorbereitet.</p>';
+    h += '<div><button class="b' + (q.length ? "" : " pri") + '" id="btnNeu">+ Trupp vorbereiten</button></div>';
+    $("naechste").innerHTML = h;
+
+    var done = alle.filter(function (t) { return t.status === "zurueck"; }).sort(function (a, b) { return b.end - a.end; });
+    $("doneBlock").hidden = !done.length;
+    $("doneList").innerHTML = done.map(function (t) {
+      return "<div><b>" + esc(t.name) + '</b><span class="small">' + hm(t.start) + "–" + hm(t.end) + " · " + mmss(t.end - t.start) + " min · " + esc(werteText(t, t.restWerte)) + "</span></div>";
+    }).join("");
+
+    if (E) {
+      $("rt").value = E.rettung || "offen";
+      if (document.activeElement !== $("sEinsatz")) $("sEinsatz").value = E.name || "";
+    }
+    if (document.activeElement !== $("sStd")) $("sStd").value = cfg().stdZeit;
+    renderKonto();
+    var ps = personen();
+    $("sListe").innerHTML = ps.length ? ps.map(function (p) { return "<div><span>" + esc(p) + '</span><button class="link red" data-name="' + esc(p) + '">Entfernen</button></div>'; }).join("") : "<p>Noch keine Geräteträger angelegt.</p>";
+
+    renderLog(alle);
+
+    var a = [];
+    if (alle.some(function (t) { return t.notfall && t.status === "laeuft"; })) a.push('<div class="alert">Notfall gemeldet. Rettungstrupp einsetzen.</div>');
+    if (aktiv.length && E.rettung !== "bereit" && E.rettung !== "anfahrt") a.push('<div class="alert">Kein Rettungstrupp gemeldet.</div>');
+    if (!storageOk) a.push('<div class="alert">Speicher voll oder gesperrt. Einträge gehen beim Schließen verloren.</div>');
+    $("alerts").innerHTML = a.join("");
+
+    offen.forEach(function (id) { var d = document.querySelector('[data-id="' + id + '"] details.more'); if (d) d.open = true; });
+    keepAwake(!!E);
+    lastSig = "";
+    tick();
+    syncLabel();
+  }
+
+  function renderLog(alle) {
+    var es = all("einsatz").sort(function (a, b) { return b.start - a.start; });
+    if (!logSel || !es.some(function (e) { return e.id === logSel; })) logSel = E ? E.id : (es[0] ? es[0].id : "");
+    $("logEinsatz").innerHTML = es.length ? es.map(function (e) {
+      return '<option value="' + e.id + '">' + esc((e.name || "Einsatz") + " · " + datum(e.start) + " " + hm(e.start) + (e.closed ? "" : " · läuft")) + "</option>";
+    }).join("") : '<option value="">Noch kein Einsatz</option>';
+    $("logEinsatz").value = logSel;
+    var istAktuell = E && logSel === E.id;
+    $("funkForm").hidden = !istAktuell;
+    if (istAktuell) {
+      var fv = $("funkVon"), alt = fv.value;
+      var quellen = [""].concat(alle.filter(function (t) { return t.status !== "zurueck"; }).map(function (t) { return t.name; }), ["Einsatzleitung", "Rettungstrupp"]);
+      fv.innerHTML = quellen.map(function (q) { return '<option value="' + esc(q) + '">' + (q ? esc(q) : "Von: allgemein") + "</option>"; }).join("");
+      fv.value = quellen.indexOf(alt) >= 0 ? alt : "";
+    }
+    $("logList").innerHTML = logsOf(logSel).reverse().map(function (l) {
+      return "<div><time>" + hms(l.t) + "</time><p>" + (l.funk ? "<em>Funk</em>" : "") + esc(l.msg) + (l.who || l.by ? " <span>· " + esc([l.who, l.by].filter(Boolean).join(" · ")) + "</span>" : "") + "</p></div>";
+    }).join("") || '<p class="empty">Noch keine Einträge.</p>';
+  }
+
+  function tick() {
+    var now = Date.now(), sig = [], level = 0, drin = 0, next = null;
+    $("uhr").textContent = hms(now);
+    $("eDauer").textContent = E ? " · " + mmss(now - E.start) : "";
+    if (!E) return;
+    trupps(E).forEach(function (t) {
+      if (t.status !== "laeuft") return;
+      var L = lage(t, now); sig.push(t.id + L.k);
+      drin += t.traeger.length;
+      if (L.rank < 3) level = 2; else if (L.rank === 3 && !level) level = 1;
+      var nx = naechsteAbfrage(t, now);
+      if (nx && nx.in > 0 && (next == null || nx.in < next)) next = nx.in;
+      var el = document.querySelector('.t[data-id="' + t.id + '"]');
+      if (!el || !el.querySelector('[data-f="rest"]')) return;
+      var plan = t.planMin * MIN, used = now - t.start, rem = plan - used;
+      el.querySelector('[data-f="rest"]').textContent = (rem < 0 ? "+" : "") + mmss(rem);
+      el.querySelector('[data-f="sub"]').textContent = (rem < 0 ? "über Zeit" : "von " + t.planMin + " min") + (nx && nx.in > 0 ? " · " + nx.label + " in " + mmss(nx.in) : "");
+      el.querySelector('[data-f="bar"]').style.width = Math.min(100, used / plan * 100) + "%";
+    });
+    var s = sig.join("|");
+    if (lastSig && s !== lastSig) { render(); return; }
+    lastSig = s;
+    $("summe").textContent = drin + " drin" + (next != null ? " · nächste Abfrage " + mmss(next) : "");
+    if (level && soundOn && now - lastBeep > (level === 2 ? 8000 : 15000)) { beep(level); lastBeep = now; }
+    if (!level) lastBeep = 0;
+    document.title = (level ? "! " : "") + "Atemschutzüberwachung";
+  }
+
+  /* ---------- Ton und Bildschirm ---------- */
+  function beep(level) {
+    if (!audio) return;
+    try {
+      if (audio.state === "suspended") audio.resume();
+      var t0 = audio.currentTime;
+      for (var i = 0; i < (level === 2 ? 3 : 2); i++) {
+        var o = audio.createOscillator(), g = audio.createGain();
+        o.type = "square"; o.frequency.value = level === 2 ? 1250 : 880; g.gain.value = .25;
+        o.connect(g); g.connect(audio.destination); o.start(t0 + i * .28); o.stop(t0 + i * .28 + .18);
+      }
+      if (navigator.vibrate) navigator.vibrate(level === 2 ? [300, 100, 300] : 250);
+    } catch (e) {}
+  }
+  var awakeState = null;
+  function keepAwake(on) {
+    var KA = CAP && window.capacitorExports ? (keepAwake.p = keepAwake.p || window.capacitorExports.registerPlugin("KeepAwake")) : null;
+    if (KA) { if (awakeState !== on) { awakeState = on; (on ? KA.keepAwake() : KA.allowSleep()).catch(function () {}); } return; }
+    if (!on || wake || !navigator.wakeLock || document.hidden) return;
+    navigator.wakeLock.request("screen").then(function (w) { wake = w; w.addEventListener("release", function () { wake = null; }); }).catch(function () {});
+  }
+
+  /* ---------- Synchronisation ---------- */
+  var syncing = false, syncTimer = null, syncErr = "";
+  function serverUrl() {
+    if (DB.meta.server) return DB.meta.server;
+    if (!CAP && /^https?:$/.test(location.protocol) && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return new URL("api.php", location.href).href;
+    return "";
+  }
+  function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 800); }
+  function syncLabel() {
+    var b = $("sync"), offen = dirtyDocs().length, txt, s;
+    if (!serverUrl() || !DB.meta.token) { s = "offline"; txt = "Nur auf diesem Gerät"; }
+    else if (syncErr === "auth") { s = "err"; txt = "Bitte neu anmelden"; }
+    else if (syncErr === "html") { s = "err"; txt = "Server blockiert die App"; }
+    else if (syncErr === "offline" || !navigator.onLine) { s = "offline"; txt = "Offline" + (offen ? " · " + offen + " offen" : ""); }
+    else if (syncErr) { s = "err"; txt = "Abgleich fehlgeschlagen" + (offen ? " · " + offen + " offen" : ""); }
+    else if (syncing) { s = "busy"; txt = "Gleiche ab …"; }
+    else if (DB.meta.lastSync) { s = offen ? "busy" : "ok"; txt = (offen ? offen + " offen · " : "Abgeglichen ") + hm(DB.meta.lastSync); }
+    else { s = "busy"; txt = "Noch nicht abgeglichen"; }
+    b.dataset.s = s; b.textContent = txt;
+    var st = { auth: "Die Anmeldung ist abgelaufen oder das Konto wurde gelöscht. Bitte ab- und wieder anmelden.", html: "Der Server liefert eine Webseite statt Daten. Manche Gratis-Hoster blockieren Apps, dann hilft nur ein anderer Webspace.", offline: "Kein Netz. Änderungen werden später übertragen." }[syncErr];
+    $("sStatus").textContent = !DB.meta.token ? "Nicht angemeldet. Die Daten bleiben nur auf diesem Gerät." : st || (syncErr ? "Fehler: " + syncErr : (DB.meta.lastSync ? "Zuletzt abgeglichen um " + hms(DB.meta.lastSync) + "." : ""));
+  }
+  function sync() {
+    var url = serverUrl();
+    if (syncing || !url || !DB.meta.token) { syncLabel(); return Promise.resolve(); }
+    if (!navigator.onLine) { syncErr = "offline"; syncLabel(); return Promise.resolve(); }
+    syncing = true; syncLabel();
+    var push = dirtyDocs(), first = true, changed = false;
+    function round() {
+      var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+      var body = { action: "sync", since: DB.meta.seq, device: DB.meta.device, push: first ? push.map(function (p) { return { c: p.c, i: p.i, d: p.x.d, f: p.x.f }; }) : [] };
+      return fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-ASU-Token": DB.meta.token || "" }, body: JSON.stringify(body), signal: ctl && ctl.signal, cache: "no-store" })
+        .then(function (res) {
+          clearTimeout(to);
+          if (res.status === 401) throw { code: "auth" };
+          return res.text().then(function (txt) {
+            var j; try { j = JSON.parse(txt); } catch (e) { throw { code: res.ok ? "html" : "HTTP " + res.status }; }
+            if (!res.ok || !j.ok) throw { code: j.error || "HTTP " + res.status };
+            return j;
+          });
+        })
+        .then(function (j) {
+          if (first) { push.forEach(function (p) { if (p.x.dirty === p.v) delete p.x.dirty; }); first = false; }
+          j.docs.forEach(function (r) { if (merge(r)) changed = true; });
+          DB.meta.seq = j.seq;
+          if (j.user && JSON.stringify(j.user) !== JSON.stringify(DB.meta.user)) { DB.meta.user = j.user; changed = true; }
+          if (j.more) return round();
+        });
+    }
+    return round().then(function () {
+      syncErr = ""; DB.meta.lastSync = Date.now(); persist();
+    }, function (e) {
+      clearTimeout(syncTimer);
+      syncErr = e && e.code ? e.code : (navigator.onLine ? "Server nicht erreichbar" : "offline");
+      if (syncErr === "Server nicht erreichbar" && !navigator.onLine) syncErr = "offline";
+    }).then(function () {
+      syncing = false;
+      if (changed) { persist(); render(); } else syncLabel();
+      if (!syncErr && dirtyDocs().length) syncSoon();
+    });
+  }
+
+  /* ---------- Dialoge ---------- */
+  function confirmDlg(title, text, ok, fn) {
+    $("dcTitle").textContent = title; $("dcText").textContent = text; $("dcOk").textContent = ok;
+    $("dcOk").onclick = function () { $("dlgConfirm").close(); fn(); };
+    $("dlgConfirm").showModal();
+  }
+
+  var D = { t: null, fn: null, last: [], ok: "", confirmed: false };
+  function druckDlg(t, title, ok, fn) {
+    D = { t: t, fn: fn, last: letzteWerte(t), ok: ok, confirmed: false };
+    $("ddTitle").textContent = title; $("ddSave").textContent = ok; $("ddErr").textContent = "";
+    var box = $("ddFelder"); box.innerHTML = "";
+    t.traeger.forEach(function (x, i) {
+      var d = document.createElement("div"); d.className = "pf";
+      d.innerHTML = '<label for="dPress' + i + '"></label><input id="dPress' + i + '" type="number" inputmode="numeric" min="0" max="350">';
+      d.children[0].textContent = x.name; d.children[1].placeholder = D.last[i];
+      box.appendChild(d);
+    });
+    $("dlgDruck").showModal(); $("dPress0").focus();
+  }
+  $("ddFelder").addEventListener("input", function () { if (D.confirmed) { D.confirmed = false; $("ddSave").textContent = D.ok; $("ddErr").textContent = ""; } });
+  $("formDruck").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = $("ddFelder").querySelectorAll("input"), w = [];
+    for (var i = 0; i < f.length; i++) {
+      var p = parseInt(f[i].value, 10);
+      if (!(p >= 0 && p <= 350)) { $("ddErr").textContent = D.t.traeger[i].name + ": Druck zwischen 0 und 350 bar eintragen."; f[i].focus(); return; }
+      w.push(p);
+    }
+    var hi = w.findIndex(function (v, i) { return v > D.last[i]; });
+    if (hi >= 0 && !D.confirmed) {
+      $("ddErr").textContent = D.t.traeger[hi].name + ": " + w[hi] + " bar ist mehr als zuletzt (" + D.last[hi] + " bar). Bitte prüfen.";
+      D.confirmed = true; $("ddSave").textContent = "Trotzdem speichern"; f[hi].focus(); return;
+    }
+    $("dlgDruck").close();
+    if (hi >= 0) log(D.t.name, "Druck über letzter Meldung bestätigt");
+    D.fn(w);
+  });
+
+  var F = { t: null, zeit: null };
+  function funkLog() {
+    $("dfLog").innerHTML = logsOf(E.id).filter(function (l) { return l.who === F.t.name; }).reverse().map(function (l) {
+      return "<div><time>" + hms(l.t) + "</time><p>" + (l.funk ? "<em>Funk</em>" : "") + esc(l.msg) + "</p></div>";
+    }).join("") || '<p class="empty">Noch keine Einträge.</p>';
+  }
+  function funkZeit(ts) { F.zeit = ts; $("dfZeit").textContent = ts ? hms(ts) : "Zeit beim Tippen"; $("dfZeit").className = ts ? "" : "wait"; }
+  function funkDlg(t) { F.t = t; $("dfTitle").textContent = t.name; $("dfText").value = ""; funkZeit(Date.now()); funkLog(); $("dlgFunk").showModal(); $("dfText").focus(); }
+  $("dfText").addEventListener("input", function () { if (this.value.trim() && !F.zeit) funkZeit(Date.now()); });
+  $("formFunk").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var txt = $("dfText").value.trim();
+    if (!txt) { $("dfText").focus(); return; }
+    log(F.t.name, txt, { funk: true, t: F.zeit || Date.now() });
+    $("dfText").value = ""; funkZeit(null); render(); funkLog(); $("dfText").focus();
+  });
+
+  var editId = null;
+  function traegerRow(name, druck) {
+    var n = $("dTraeger").children.length + 1, d = document.createElement("div");
+    d.className = "tr";
+    d.innerHTML = '<select id="dT' + n + '" aria-label="Geräteträger ' + n + '"></select><input id="dP' + n + '" type="number" inputmode="numeric" aria-label="Druck ' + n + ' in bar" placeholder="bar"><input class="tneu" id="dN' + n + '" type="text" aria-label="Neuer Name ' + n + '" placeholder="Name" autocomplete="off">';
+    var sel = d.children[0], neu = d.children[2], belegt = [], ps = personen();
+    trupps(E).forEach(function (t) { if (t.status !== "zurueck" && t.id !== editId) t.traeger.forEach(function (x) { belegt.push(x.name); }); });
+    function opt(v, txt, off) { var o = document.createElement("option"); o.value = v; o.textContent = txt; o.disabled = !!off; sel.appendChild(o); }
+    opt("", "Auswählen");
+    var namen = ps.slice(); if (name && namen.indexOf(name) < 0) namen.push(name);
+    namen.sort(function (a, b) { return a.localeCompare(b, "de"); }).forEach(function (x) { var b = belegt.indexOf(x) >= 0; opt(x, x + (b ? " (eingeteilt)" : ""), b); });
+    opt("__neu", "+ Neu anlegen");
+    sel.value = name || (ps.length ? "" : "__neu");
+    neu.hidden = sel.value !== "__neu";
+    sel.addEventListener("change", function () { neu.hidden = sel.value !== "__neu"; if (!neu.hidden) neu.focus(); });
+    d.children[1].value = druck != null ? druck : 300;
+    $("dTraeger").appendChild(d);
+  }
+  function truppDlg(t) {
+    editId = t ? t.id : null;
+    $("dtTitle").textContent = t ? "Trupp bearbeiten" : "Trupp vorbereiten";
+    $("dName").value = t ? t.name : "Trupp " + (trupps(E).length + 1);
+    $("dTraeger").innerHTML = "";
+    (t ? t.traeger : [{}, {}, {}]).forEach(function (x) { traegerRow(x.name, x.druck); });
+    $("dPlan").value = t ? t.planMin : cfg().stdZeit; $("dZiel").value = t ? t.ziel : ""; $("dErr").textContent = "";
+    $("dlgTrupp").showModal();
+  }
+  $("formTrupp").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var rows = Array.prototype.map.call($("dTraeger").children, function (r) {
+      var v = r.children[0].value;
+      return { name: (v === "__neu" ? r.children[2].value : v).trim(), druck: parseInt(r.children[1].value, 10) };
+    }).filter(function (x) { return x.name; });
+    var name = $("dName").value.trim(), plan = parseInt($("dPlan").value, 10), err = "";
+    if (!name) err = "Bezeichnung fehlt.";
+    else if (!rows.length) err = "Mindestens einen Geräteträger auswählen.";
+    else if (rows.some(function (x, i) { return rows.findIndex(function (y) { return y.name === x.name; }) !== i; })) err = "Jeder Geräteträger nur einmal.";
+    else if (rows.some(function (x) { return !(x.druck > 0 && x.druck <= 350); })) err = "Druck zwischen 1 und 350 bar.";
+    else if (!(plan > 0 && plan <= 120)) err = "Einsatzzeit zwischen 1 und 120 Minuten.";
+    if (err) { $("dErr").textContent = err; return; }
+    var ps = personen();
+    rows.forEach(function (x) { if (ps.indexOf(x.name) < 0) addPerson(x.name); });
+    var data = { name: name, traeger: rows, ziel: $("dZiel").value.trim(), planMin: plan };
+    if (editId) { put("trupp", editId, data); log(name, "Geändert"); }
+    else {
+      data.einsatzId = E.id; data.status = "bereit"; data.order = Date.now();
+      put("trupp", uid(), data);
+      log(name, "Vorbereitet: " + werteText(data, rows.map(function (x) { return x.druck; })) + (data.ziel ? ", Auftrag: " + data.ziel : ""));
+    }
+    $("dlgTrupp").close(); render();
+  });
+  function addPerson(n) { n = n.trim().slice(0, 80); if (n) put("person", n.toLowerCase(), { name: n, del: false }); }
+
+  /* ---------- Aktionen ---------- */
+  function aktion(id, a) {
+    var t = byId(id), now = Date.now();
+    if (!t) return;
+    if (a === "start") {
+      put("trupp", t.id, { status: "laeuft", start: now, ms0: false, ms1: false, noContact: false, notfall: false });
+      put("report", uid(), { truppId: t.id, einsatzId: E.id, t: now, label: "Start", werte: startWerte(t) });
+      log(t.name, "Zeit gestartet: " + werteText(t, startWerte(t)));
+    } else if (a === "vor") {
+      var bereit = trupps(E).filter(function (x) { return x.status === "bereit"; });
+      put("trupp", t.id, { order: (bereit[0] ? bereit[0].order : 0) - 1 });
+    } else if (a === "edit") { truppDlg(t); return;
+    } else if (a === "funk") { funkDlg(t); return;
+    } else if (a === "del") {
+      confirmDlg(t.name + " entfernen?", "Der Protokolleintrag bleibt.", "Entfernen", function () { put("trupp", t.id, { del: true }); log(t.name, "Entfernt"); render(); });
+      return;
+    } else if (a === "druck") {
+      var L = lage(t, now);
+      druckDlg(t, t.name + (L.k === "abfrage" ? " · Druck " + MS[L.ms].label : " · Druck"), "Speichern", function (w) {
+        var nw = Date.now(), el = nw - t.start, plan = t.planMin * MIN, label = "Meldung", patch = {};
+        for (var i = 0; i < MS.length; i++) if (!t.ms[i] && el + MIN >= plan * MS[i].f) { patch["ms" + i] = true; t.ms[i] = true; label = MS[i].label; }
+        if (t.noContact) { patch.noContact = false; log(t.name, "Kontakt wieder da"); }
+        if (Object.keys(patch).length) put("trupp", t.id, patch);
+        put("report", uid(), { truppId: t.id, einsatzId: E.id, t: nw, label: label, werte: w });
+        log(t.name, "Druck " + label + ": " + werteText(t, w)); render();
+      });
+      return;
+    } else if (a === "kontakt") {
+      var L2 = lage(t, now), pk = { noContact: true };
+      if (L2.ms != null) pk["ms" + L2.ms] = true;
+      put("trupp", t.id, pk); log(t.name, "Keine Antwort auf Druckabfrage");
+    } else if (a === "zurueck") {
+      druckDlg(t, t.name + " · Rückmeldung", "Zurück", function (w) {
+        var end = Date.now();
+        put("trupp", t.id, { status: "zurueck", end: end, restWerte: w, notfall: false, noContact: false });
+        log(t.name, "Zurück, Restdruck: " + werteText(t, w) + ", Dauer " + mmss(end - t.start)); render();
+      });
+      return;
+    } else if (a === "notfall") {
+      if (t.notfall) { put("trupp", t.id, { notfall: false }); log(t.name, "Notfall beendet"); render(); return; }
+      confirmDlg("Notfall " + t.name + "?", "Wird rot markiert und protokolliert.", "Notfall melden", function () { put("trupp", t.id, { notfall: true }); log(t.name, "NOTFALL"); render(); });
+      return;
+    } else if (a === "plus") { put("trupp", t.id, { start: t.start - MIN }); log(t.name, "Start 1 min früher");
+    } else if (a === "minus") { put("trupp", t.id, { start: t.start + MIN }); log(t.name, "Start 1 min später"); }
+    render();
+  }
+
+  function protokollText(eid) {
+    var e = get("einsatz", eid); if (!e) return "";
+    return "Atemschutzüberwachung\n" + (e.name || "Einsatz") + "\nBeginn: " + datum(e.start) + " " + hms(e.start) + (e.closedAt ? "\nEnde: " + datum(e.closedAt) + " " + hms(e.closedAt) : "") + "\n\n" +
+      logsOf(eid).map(function (l) { return hms(l.t) + "  " + (l.funk ? "FUNK  " : "") + (l.who ? l.who + "  " : "") + l.msg + (l.by ? "  (" + l.by + ")" : ""); }).join("\n") + "\n";
+  }
+  function show(v) {
+    if (!DB.meta.token && !DB.meta.lokal) v = "login";
+    $("viewLogin").hidden = v !== "login"; document.querySelector("nav").hidden = v === "login"; $("sync").hidden = v === "login";
+    if (v === "login") loginInit();
+    $("viewTafel").hidden = v !== "tafel"; $("viewLog").hidden = v !== "log"; $("viewSet").hidden = v !== "set";
+    [["tabTafel", "tafel"], ["tabLog", "log"], ["tabSet", "set"]].forEach(function (x) { $(x[0]).setAttribute("aria-selected", x[1] === v ? "true" : "false"); });
+  }
+
+  /* ---------- Ereignisse ---------- */
+  document.querySelectorAll("nav button").forEach(function (b) { b.addEventListener("click", function () { show(b.dataset.view); }); });
+  $("viewTafel").addEventListener("click", function (e) {
+    if (e.target.closest("#btnNeu")) { truppDlg(null); return; }
+    var b = e.target.closest("[data-a]"); if (!b) return;
+    aktion(b.closest("[data-id]").dataset.id, b.dataset.a);
+  });
+  $("btnStart").addEventListener("click", function () {
+    var id = uid();
+    put("einsatz", id, { name: $("startName").value.trim(), start: Date.now(), rettung: "offen", closed: false });
+    E = get("einsatz", id); log("Einsatz", "Überwachung begonnen"); $("startName").value = ""; logSel = id; render();
+  });
+  $("btnEnde").addEventListener("click", function () {
+    var drin = trupps(E).filter(function (t) { return t.status === "laeuft"; }).length;
+    confirmDlg("Einsatz beenden?", drin ? "Achtung: " + drin + " Trupp(s) noch im Einsatz. Das Protokoll bleibt im Archiv." : "Das Protokoll bleibt im Archiv unter Protokoll.", "Beenden", function () {
+      log("Einsatz", "Überwachung beendet"); put("einsatz", E.id, { closed: true, closedAt: Date.now() }); render(); show("tafel");
+    });
+  });
+  $("rt").addEventListener("change", function () { put("einsatz", E.id, { rettung: this.value }); log("Rettungstrupp", this.options[this.selectedIndex].text); render(); });
+  $("btnTon").addEventListener("click", function () {
+    soundOn = !soundOn;
+    if (soundOn) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); beep(1); } catch (e) { soundOn = false; } }
+    this.textContent = soundOn ? "Ton aus" : "Ton ein";
+  });
+  $("dAddT").addEventListener("click", function () { traegerRow(); });
+  function personAnlegen() { var i = $("sNeu"), n = i.value.trim(); if (n) { addPerson(n); i.value = ""; render(); } i.focus(); }
+  $("sNeuBtn").addEventListener("click", personAnlegen);
+  $("sNeu").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); personAnlegen(); } });
+  $("sListe").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-name]"); if (!b) return;
+    put("person", b.dataset.name.toLowerCase(), { name: b.dataset.name, del: true }); render();
+  });
+  var nameTimer = null;
+  $("sEinsatz").addEventListener("input", function () {
+    var v = this.value; $("einsatzInfo").textContent = v || "Einsatz ohne Bezeichnung";
+    clearTimeout(nameTimer); nameTimer = setTimeout(function () { put("einsatz", E.id, { name: v.trim() }); }, 600);
+  });
+  $("sStd").addEventListener("change", function () { var v = parseInt(this.value, 10); if (v >= 1 && v <= 120) { put("config", "main", { stdZeit: v }); render(); } else this.value = cfg().stdZeit; });
+  /* ---------- Konto ---------- */
+  function api(action, data, url) {
+    url = url || serverUrl();
+    var body = { action: action }; for (var k in data) body[k] = data[k];
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-ASU-Token": DB.meta.token || "" }, body: JSON.stringify(body), cache: "no-store" })
+      .then(function (res) {
+        return res.text().then(function (txt) {
+          var j; try { j = JSON.parse(txt); } catch (e) { throw new Error(res.ok ? "Der Server liefert eine Webseite statt Daten." : "Serverfehler " + res.status); }
+          if (!j.ok) throw new Error(j.error === "auth" ? "Bitte neu anmelden." : j.error === "login" ? "Name oder Passwort falsch." : j.error || "Fehler");
+          return j;
+        });
+      }, function () { throw new Error(navigator.onLine ? "Server nicht erreichbar. Adresse prüfen." : "Kein Netz."); });
+  }
+  var setupModus = false;
+  function loginInit() {
+    var eigen = serverUrl() && !DB.meta.server;
+    $("lServerBox").hidden = !!eigen;
+    if (!$("lServer").value) $("lServer").value = DB.meta.server || "";
+    $("lErr").textContent = "";
+    var url = eigen ? serverUrl() : $("lServer").value.trim();
+    if (!url) return setSetup(false);
+    api("status", {}, url).then(function (j) { setSetup(!j.hasUsers); }, function () { setSetup(false); });
+  }
+  function setSetup(on) {
+    setupModus = on;
+    $("lTitel").textContent = on ? "Ersten Administrator anlegen" : "Anmelden";
+    $("lText").textContent = on ? "Auf diesem Server gibt es noch kein Konto. Lege jetzt dein Administratorkonto an." : "Mit deinem Konto. Danach bleibt dieses Gerät angemeldet und arbeitet auch ohne Netz.";
+    $("lPass2Box").hidden = !on; $("lBtn").textContent = on ? "Konto anlegen" : "Anmelden";
+    $("lPass").autocomplete = on ? "new-password" : "current-password";
+  }
+  $("lServer").addEventListener("change", loginInit);
+  $("viewLogin").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var eigen = serverUrl() && !DB.meta.server, url = eigen ? serverUrl() : $("lServer").value.trim();
+    var name = $("lName").value.trim(), pw = $("lPass").value;
+    if (!url || !/^https?:\/\//i.test(url)) { $("lErr").textContent = "Adresse der Schnittstelle eintragen, z. B. http://10.0.0.253:8090/api.php"; return; }
+    if (!name || !pw) { $("lErr").textContent = "Name und Passwort eintragen."; return; }
+    if (setupModus && pw !== $("lPass2").value) { $("lErr").textContent = "Die Passwörter stimmen nicht überein."; return; }
+    $("lBtn").disabled = true; $("lErr").textContent = "";
+    api(setupModus ? "setup" : "login", { name: name, password: pw }, url).then(function (j) {
+      if (!eigen && url !== DB.meta.server) DB.meta.seq = 0;
+      if (!eigen) DB.meta.server = url;
+      DB.meta.token = j.token; DB.meta.user = j.user; DB.meta.lokal = false; syncErr = "";
+      $("lPass").value = ""; $("lPass2").value = "";
+      persist(); show("tafel"); render(); sync();
+    }, function (err) { $("lErr").textContent = err.message; }).then(function () { $("lBtn").disabled = false; });
+  });
+  $("lLokal").addEventListener("click", function () { DB.meta.lokal = true; persist(); show("tafel"); render(); });
+  function renderKonto() {
+    var u = DB.meta.user;
+    $("kName").innerHTML = DB.meta.token && u ? "Angemeldet als <b>" + esc(u.name) + "</b>" + (u.role === "admin" ? " · Administrator" : "") : "Nicht angemeldet";
+    $("kAbmelden").textContent = DB.meta.token ? "Abmelden" : "Anmelden";
+    $("kPwBox").hidden = !DB.meta.token;
+    var warAdmin = !$("adminBox").hidden;
+    $("adminBox").hidden = !(DB.meta.token && u && u.role === "admin");
+    if (!$("adminBox").hidden && !warAdmin) ladeBenutzer();
+  }
+  $("kAbmelden").addEventListener("click", function () {
+    if (!DB.meta.token) { DB.meta.lokal = false; persist(); show("login"); return; }
+    var offen = dirtyDocs().length;
+    confirmDlg("Abmelden?", offen ? "Achtung: " + offen + " Änderungen sind noch nicht auf dem Server. Sie bleiben auf dem Gerät und werden nach der nächsten Anmeldung übertragen." : "Die Daten bleiben auf diesem Gerät. Ohne Anmeldung wird nicht mehr abgeglichen.", "Abmelden", function () {
+      api("logout", {}).catch(function () {});
+      DB.meta.token = ""; DB.meta.user = null; DB.meta.lokal = false; persist(); show("login"); render();
+    });
+  });
+  $("kPwBtn").addEventListener("click", function () {
+    var pw = $("kPw").value; $("kMsg").textContent = "";
+    api("users_pw", { password: pw }).then(function () { $("kPw").value = ""; $("kMsg").textContent = "Passwort geändert."; }, function (e) { $("kMsg").textContent = e.message; });
+  });
+  function ladeBenutzer() {
+    api("users_list", {}).then(function (j) {
+      $("uListe").innerHTML = j.users.map(function (u) {
+        var ich = DB.meta.user && u.id === DB.meta.user.id;
+        return '<div data-uid="' + u.id + '"><span>' + esc(u.name) + (u.role === "admin" ? ' <span class="small">· Administrator</span>' : "") + (ich ? ' <span class="small">· du</span>' : "") + '</span><span style="display:flex;gap:14px"><button class="link" data-u="pw">Passwort setzen</button>' + (ich ? "" : '<button class="link red" data-u="del">Löschen</button>') + "</span></div>";
+      }).join("");
+    }, function (e) { $("uListe").innerHTML = ""; $("uMsg").textContent = e.message; });
+  }
+  $("uAdd").addEventListener("click", function () {
+    $("uMsg").textContent = "";
+    api("users_add", { name: $("uName").value.trim(), password: $("uPass").value, role: $("uRolle").value }).then(function () {
+      $("uMsg").textContent = "Konto " + $("uName").value.trim() + " angelegt."; $("uName").value = ""; $("uPass").value = ""; $("uRolle").value = "user"; ladeBenutzer();
+    }, function (e) { $("uMsg").textContent = e.message; });
+  });
+  $("uListe").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-u]"); if (!b) return;
+    var row = b.closest("[data-uid]"), id = parseInt(row.dataset.uid, 10), name = row.firstChild.firstChild.textContent;
+    if (b.dataset.u === "del") {
+      confirmDlg("Konto " + name + " löschen?", "Die Person kann sich danach nicht mehr anmelden. Ihre Einträge im Protokoll bleiben.", "Löschen", function () {
+        api("users_del", { id: id }).then(ladeBenutzer, function (er) { $("uMsg").textContent = er.message; });
+      });
+    } else if (!row.querySelector(".pwrow")) {
+      var d = document.createElement("div"); d.className = "pwrow";
+      d.innerHTML = '<input type="password" autocomplete="new-password" aria-label="Neues Passwort" placeholder="Neues Passwort"><button class="b">Speichern</button>';
+      row.appendChild(d); d.firstChild.focus();
+      d.lastChild.addEventListener("click", function () {
+        api("users_pw", { id: id, password: d.firstChild.value }).then(function () { $("uMsg").textContent = "Passwort für " + name + " gesetzt."; d.remove(); }, function (er) { $("uMsg").textContent = er.message; });
+      });
+    }
+  });
+  $("sync").addEventListener("click", function () { syncErr = ""; sync(); });
+  $("logEinsatz").addEventListener("change", function () { logSel = this.value; renderLog(trupps(E)); });
+  var funkT = null;
+  $("funkText").addEventListener("input", function () {
+    var z = $("funkZeit");
+    if (!this.value.trim()) { funkT = null; z.textContent = "Zeit wird beim Tippen gesetzt"; z.className = "wait"; return; }
+    if (!funkT) { funkT = Date.now(); z.textContent = hms(funkT); z.className = ""; }
+  });
+  $("funkForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var txt = $("funkText").value.trim();
+    if (!txt) { $("funkText").focus(); return; }
+    log($("funkVon").value, txt, { funk: true, t: funkT || Date.now() });
+    $("funkText").value = ""; funkT = null; $("funkZeit").textContent = "Zeit wird beim Tippen gesetzt"; $("funkZeit").className = "wait";
+    render(); $("funkText").focus();
+  });
+  document.querySelectorAll("[data-close]").forEach(function (b) { b.addEventListener("click", function () { b.closest("dialog").close(); }); });
+  $("btnCopy").addEventListener("click", function () {
+    var txt = protokollText(logSel), msg = $("copyMsg");
+    function fallback() {
+      var ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      ta.remove(); msg.textContent = ok ? "Kopiert." : "Kopieren ist hier nicht möglich.";
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { msg.textContent = "Kopiert."; }, fallback); else fallback();
+  });
+  window.addEventListener("online", function () { syncErr = ""; sync(); });
+  window.addEventListener("offline", function () { syncErr = "offline"; syncLabel(); });
+  window.addEventListener("storage", function (e) { if (e.key === LS) { try { DB = JSON.parse(e.newValue); render(); } catch (x) {} } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake = null; render(); sync(); } });
+
+  var APP_VERSION = "__APP_VERSION__";
+  $("appVersion").textContent = "Version " + (APP_VERSION.indexOf("__") === 0 ? "Entwicklung" : APP_VERSION);
+  persist();
+  show("tafel");
+  render();
+  setInterval(tick, 1000);
+  setInterval(function () { if (!document.hidden) sync(); }, 10000);
+  sync();
+})();
+</script>
+</body>
+</html>

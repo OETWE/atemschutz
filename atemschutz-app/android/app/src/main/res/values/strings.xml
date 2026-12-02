@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Atemschutz</string>
+    <string name="title_activity_main">Atemschutz</string>
+    <string name="package_name">at.feuerwehr.atemschutz</string>
+    <string name="custom_url_scheme">at.feuerwehr.atemschutz</string>
+</resources>

@@ -1,0 +1,216 @@
+<?php
+/*
+ * Atemschutzüberwachung – Schnittstelle mit Benutzerkonten
+ *
+ * POST JSON { "action": "...", ... }, angemeldet über Kopfzeile X-ASU-Token.
+ * Aktionen: status, setup, login, logout, users_list, users_add, users_del, users_pw, sync
+ * sync: { since, push: [ {c, i, d, f} ] } – jedes Feld trägt einen Zeitstempel,
+ * der neuere gewinnt. Antwort: alle Dokumente, die sich seit "since" geändert haben.
+ */
+
+declare(strict_types=1);
+
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, X-ASU-Token');
+header('Access-Control-Max-Age: 86400');
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
+
+function antwort(int $code, array $daten): void {
+    http_response_code($code);
+    echo json_encode($daten, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+function fehler(int $code, string $fehler): void { antwort($code, ['ok' => false, 'error' => $fehler]); }
+
+$configDatei = __DIR__ . '/config.php';
+$config = is_file($configDatei) ? require $configDatei : [];
+if (!is_array($config)) $config = [];
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fehler(405, 'Nur POST');
+
+$roh = file_get_contents('php://input');
+if (strlen($roh) > 8 * 1024 * 1024) fehler(413, 'Anfrage zu groß');
+$req = json_decode($roh, true);
+if (!is_array($req)) fehler(400, 'Ungültiges JSON');
+$action = (string)($req['action'] ?? 'sync');
+
+try {
+    $mysql = ($config['db'] ?? 'sqlite') === 'mysql';
+    if ($mysql) {
+        $pdo = new PDO($config['mysql_dsn'], $config['mysql_user'], $config['mysql_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_docs (c VARCHAR(20) NOT NULL, i VARCHAR(100) NOT NULL, data MEDIUMTEXT NOT NULL, seq BIGINT NOT NULL, PRIMARY KEY (c, i), KEY seq_idx (seq)) DEFAULT CHARSET=utf8mb4');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_counter (id TINYINT PRIMARY KEY, v BIGINT NOT NULL)');
+        $pdo->exec('INSERT IGNORE INTO asu_counter (id, v) VALUES (1, 0)');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL, name_lc VARCHAR(60) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL, role VARCHAR(10) NOT NULL, created BIGINT NOT NULL) DEFAULT CHARSET=utf8mb4');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token CHAR(64) PRIMARY KEY, user_id INT NOT NULL, created BIGINT NOT NULL, last_used BIGINT NOT NULL) DEFAULT CHARSET=utf8mb4');
+    } else {
+        $pfad = $config['sqlite_pfad'] ?? (__DIR__ . '/data/atemschutz.sqlite');
+        if (!is_dir(dirname($pfad))) mkdir(dirname($pfad), 0750, true);
+        $pdo = new PDO('sqlite:' . $pfad, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('PRAGMA busy_timeout = 5000');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_docs (c TEXT NOT NULL, i TEXT NOT NULL, data TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (c, i))');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS seq_idx ON asu_docs (seq)');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_counter (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)');
+        $pdo->exec('INSERT OR IGNORE INTO asu_counter (id, v) VALUES (1, 0)');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_lc TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL)');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created INTEGER NOT NULL, last_used INTEGER NOT NULL)');
+    }
+
+    $jetzt = time();
+    $anzahlUser = (int)$pdo->query('SELECT COUNT(*) FROM asu_users')->fetchColumn();
+
+    $ich = null;
+    $tokenRoh = (string)($_SERVER['HTTP_X_ASU_TOKEN'] ?? '');
+    if ($tokenRoh !== '') {
+        $st = $pdo->prepare('SELECT u.id, u.name, u.role FROM asu_tokens t JOIN asu_users u ON u.id = t.user_id WHERE t.token = ?');
+        $st->execute([hash('sha256', $tokenRoh)]);
+        $ich = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($ich) {
+            $ich['id'] = (int)$ich['id'];
+            $pdo->prepare('UPDATE asu_tokens SET last_used = ? WHERE token = ?')->execute([$jetzt, hash('sha256', $tokenRoh)]);
+        }
+    }
+
+    $neuesToken = function (int $userId) use ($pdo, $jetzt): string {
+        $t = bin2hex(random_bytes(32));
+        $pdo->prepare('INSERT INTO asu_tokens (token, user_id, created, last_used) VALUES (?, ?, ?, ?)')->execute([hash('sha256', $t), $userId, $jetzt, $jetzt]);
+        return $t;
+    };
+    $pruefeName = function ($n): string {
+        $n = trim((string)$n);
+        if (mb_strlen($n) < 2 || mb_strlen($n) > 40) fehler(400, 'Der Name muss 2 bis 40 Zeichen haben.');
+        return $n;
+    };
+    $pruefePw = function ($p): string {
+        $p = (string)$p;
+        if (mb_strlen($p) < 8) fehler(400, 'Das Passwort muss mindestens 8 Zeichen haben.');
+        if (strlen($p) > 200) fehler(400, 'Das Passwort ist zu lang.');
+        return $p;
+    };
+    $nurAdmin = function () use (&$ich) { if (!$ich) fehler(401, 'auth'); if ($ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.'); };
+    $benutzer = function (array $u): array { return ['id' => (int)$u['id'], 'name' => $u['name'], 'role' => $u['role']]; };
+
+    switch ($action) {
+        case 'status':
+            antwort(200, ['ok' => true, 'hasUsers' => $anzahlUser > 0, 'user' => $ich ? $benutzer($ich) : null]);
+
+        case 'setup':
+            if ($anzahlUser > 0) fehler(403, 'Es gibt schon Konten. Bitte anmelden.');
+            $name = $pruefeName($req['name'] ?? ''); $pw = $pruefePw($req['password'] ?? '');
+            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), 'admin', $jetzt]);
+            $id = (int)$pdo->lastInsertId();
+            antwort(200, ['ok' => true, 'token' => $neuesToken($id), 'user' => ['id' => $id, 'name' => $name, 'role' => 'admin']]);
+
+        case 'login':
+            $st = $pdo->prepare('SELECT * FROM asu_users WHERE name_lc = ?');
+            $st->execute([mb_strtolower(trim((string)($req['name'] ?? '')))]);
+            $u = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$u || !password_verify((string)($req['password'] ?? ''), $u['pass'])) { usleep(800000); fehler(401, 'login'); }
+            antwort(200, ['ok' => true, 'token' => $neuesToken((int)$u['id']), 'user' => $benutzer($u)]);
+
+        case 'logout':
+            if ($tokenRoh !== '') $pdo->prepare('DELETE FROM asu_tokens WHERE token = ?')->execute([hash('sha256', $tokenRoh)]);
+            antwort(200, ['ok' => true]);
+
+        case 'users_list':
+            $nurAdmin();
+            $liste = $pdo->query('SELECT id, name, role FROM asu_users ORDER BY name_lc')->fetchAll(PDO::FETCH_ASSOC);
+            antwort(200, ['ok' => true, 'users' => array_map($benutzer, $liste)]);
+
+        case 'users_add':
+            $nurAdmin();
+            $name = $pruefeName($req['name'] ?? ''); $pw = $pruefePw($req['password'] ?? '');
+            $rolle = ($req['role'] ?? '') === 'admin' ? 'admin' : 'user';
+            $st = $pdo->prepare('SELECT COUNT(*) FROM asu_users WHERE name_lc = ?'); $st->execute([mb_strtolower($name)]);
+            if ((int)$st->fetchColumn() > 0) fehler(409, 'Diesen Namen gibt es schon.');
+            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), $rolle, $jetzt]);
+            antwort(200, ['ok' => true]);
+
+        case 'users_del':
+            $nurAdmin();
+            $id = (int)($req['id'] ?? 0);
+            if ($id === $ich['id']) fehler(400, 'Das eigene Konto kann nicht gelöscht werden.');
+            $pdo->prepare('DELETE FROM asu_tokens WHERE user_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM asu_users WHERE id = ?')->execute([$id]);
+            antwort(200, ['ok' => true]);
+
+        case 'users_pw':
+            if (!$ich) fehler(401, 'auth');
+            $id = (int)($req['id'] ?? $ich['id']);
+            if ($id !== $ich['id'] && $ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.');
+            $pw = $pruefePw($req['password'] ?? '');
+            $pdo->prepare('UPDATE asu_users SET pass = ? WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), $id]);
+            // Andere Anmeldungen dieses Kontos beenden, die aktuelle bleibt
+            $pdo->prepare('DELETE FROM asu_tokens WHERE user_id = ? AND token <> ?')->execute([$id, hash('sha256', $tokenRoh)]);
+            antwort(200, ['ok' => true]);
+
+        case 'sync':
+            if (!$ich) fehler(401, 'auth');
+            break;
+
+        default:
+            fehler(400, 'Unbekannte Aktion');
+    }
+
+    /* ---------- Abgleich ---------- */
+    $since = max(0, (int)($req['since'] ?? 0));
+    $push = is_array($req['push'] ?? null) ? $req['push'] : [];
+    $erlaubt = ['einsatz', 'trupp', 'report', 'log', 'person', 'config'];
+
+    if ($push) {
+        if ($mysql) $pdo->beginTransaction(); else $pdo->exec('BEGIN IMMEDIATE');
+        $lesen = $pdo->prepare('SELECT data FROM asu_docs WHERE c = ? AND i = ?' . ($mysql ? ' FOR UPDATE' : ''));
+        $schreiben = $pdo->prepare($mysql
+            ? 'INSERT INTO asu_docs (c, i, data, seq) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), seq = VALUES(seq)'
+            : 'INSERT INTO asu_docs (c, i, data, seq) VALUES (?, ?, ?, ?) ON CONFLICT (c, i) DO UPDATE SET data = excluded.data, seq = excluded.seq');
+        foreach ($push as $doc) {
+            $c = $doc['c'] ?? ''; $i = $doc['i'] ?? '';
+            if (!in_array($c, $erlaubt, true) || !is_string($i) || $i === '' || strlen($i) > 100) continue;
+            if (!is_array($doc['d'] ?? null) || !is_array($doc['f'] ?? null)) continue;
+            $lesen->execute([$c, $i]);
+            $alt = $lesen->fetchColumn();
+            $aktuell = $alt ? json_decode($alt, true) : ['d' => [], 'f' => []];
+            $geaendert = false;
+            foreach ($doc['f'] as $feld => $ts) {
+                if (!is_string($feld) || !is_numeric($ts)) continue;
+                if (!isset($aktuell['f'][$feld]) || $ts > $aktuell['f'][$feld]) {
+                    $aktuell['d'][$feld] = $doc['d'][$feld] ?? null;
+                    $aktuell['f'][$feld] = $ts;
+                    $geaendert = true;
+                }
+            }
+            if (!$geaendert) continue;
+            $pdo->exec('UPDATE asu_counter SET v = v + 1 WHERE id = 1');
+            $seq = (int)$pdo->query('SELECT v FROM asu_counter WHERE id = 1')->fetchColumn();
+            $schreiben->execute([$c, $i, json_encode($aktuell, JSON_UNESCAPED_UNICODE), $seq]);
+        }
+        if ($mysql) $pdo->commit(); else $pdo->exec('COMMIT');
+    }
+
+    $limit = 500;
+    $abfrage = $pdo->prepare('SELECT c, i, data, seq FROM asu_docs WHERE seq > ? ORDER BY seq LIMIT ' . ($limit + 1));
+    $abfrage->execute([$since]);
+    $zeilen = $abfrage->fetchAll(PDO::FETCH_ASSOC);
+    $mehr = count($zeilen) > $limit;
+    if ($mehr) array_pop($zeilen);
+    $docs = []; $neueSeq = $since;
+    foreach ($zeilen as $z) {
+        $data = json_decode($z['data'], true);
+        $docs[] = ['c' => $z['c'], 'i' => $z['i'], 'd' => (object)$data['d'], 'f' => (object)$data['f']];
+        $neueSeq = (int)$z['seq'];
+    }
+    antwort(200, ['ok' => true, 'docs' => $docs, 'seq' => $neueSeq, 'more' => $mehr, 'user' => $benutzer($ich)]);
+} catch (Throwable $e) {
+    if (isset($pdo)) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        elseif (empty($mysql)) { try { $pdo->exec('ROLLBACK'); } catch (Throwable $x) {} }
+    }
+    error_log('ASU: ' . $e->getMessage());
+    fehler(500, 'Datenbankfehler');
+}
