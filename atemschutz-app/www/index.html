@@ -147,7 +147,8 @@ dialog h2 { font-size: 1.2rem; }
 .login p { margin: 0; color: var(--muted); }
 .ulist div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--line); }
 .ulist div:first-child { border-top: 0; }
-.ulist .pwrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; padding: 0; border: 0; }
+.code { font-size: 1.6rem; font-weight: 600; letter-spacing: .08em; }
+.invite { display: grid; gap: 4px; padding: 12px; border: 2px solid var(--fg); border-radius: 6px; }
 .konto { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 @media (max-width: 420px) { .big { font-size: 3rem; } }
 </style>
@@ -173,10 +174,12 @@ dialog h2 { font-size: 1.2rem; }
     <p id="lText">Mit deinem Konto. Danach bleibt dieses Gerät angemeldet und arbeitet auch ohne Netz.</p>
     <label class="field" id="lServerBox"><span>Adresse der Schnittstelle</span><input id="lServer" type="url" inputmode="url" autocomplete="off" placeholder="http://10.0.0.253:8090/api.php"></label>
     <label class="field"><span>Name</span><input id="lName" type="text" autocomplete="username"></label>
-    <label class="field"><span>Passwort</span><input id="lPass" type="password" autocomplete="current-password"></label>
+    <label class="field" id="lCodeBox" hidden><span>Einladungscode</span><input id="lCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="ABCD-1234"></label>
+    <label class="field"><span id="lPassLbl">Passwort</span><input id="lPass" type="password" autocomplete="current-password"></label>
     <label class="field" id="lPass2Box" hidden><span>Passwort wiederholen</span><input id="lPass2" type="password" autocomplete="new-password"></label>
     <div class="err" id="lErr" role="alert"></div>
     <div><button class="b pri" id="lBtn">Anmelden</button></div>
+    <div><button type="button" class="link" id="lModus">Erstes Mal hier? Mit Einladungscode registrieren</button></div>
     <div><button type="button" class="link" id="lLokal">Ohne Konto nur auf diesem Gerät arbeiten</button></div>
   </form>
 
@@ -236,14 +239,14 @@ dialog h2 { font-size: 1.2rem; }
       <p id="kMsg" role="status"></p>
     </section>
     <section id="adminBox" hidden><h2>Benutzer</h2>
-      <p>Neue Konten für die Atemschutzüberwacher. Nur mit Netz zum Server.</p>
+      <p>Lege ein Konto mit Namen an. Du bekommst einen Einladungscode, mit dem die Person beim ersten Mal ihr eigenes Passwort festlegt. Der Code gilt 7 Tage. Nur mit Netz zum Server.</p>
       <div class="ulist" id="uListe"></div>
       <div style="display:grid;gap:8px">
         <input id="uName" type="text" autocomplete="off" aria-label="Name" placeholder="Name">
-        <input id="uPass" type="password" autocomplete="new-password" aria-label="Passwort" placeholder="Passwort (mind. 8 Zeichen)">
         <select id="uRolle" aria-label="Rolle"><option value="user">Benutzer</option><option value="admin">Administrator</option></select>
         <div><button class="b pri" id="uAdd">Konto anlegen</button></div>
       </div>
+      <div id="uCode" class="invite" hidden></div>
       <p id="uMsg" role="status"></p>
     </section>
     <section><h2>Hinweis</h2>
@@ -752,6 +755,7 @@ dialog h2 { font-size: 1.2rem; }
     if (!DB.meta.token && !DB.meta.lokal) v = "login";
     $("viewLogin").hidden = v !== "login"; document.querySelector("nav").hidden = v === "login"; $("sync").hidden = v === "login";
     if (v === "login") loginInit();
+    if (v === "set" && DB.meta.token && DB.meta.user && DB.meta.user.role === "admin") ladeBenutzer();
     $("viewTafel").hidden = v !== "tafel"; $("viewLog").hidden = v !== "log"; $("viewSet").hidden = v !== "set";
     [["tabTafel", "tafel"], ["tabLog", "log"], ["tabSet", "set"]].forEach(function (x) { $(x[0]).setAttribute("aria-selected", x[1] === v ? "true" : "false"); });
   }
@@ -802,12 +806,12 @@ dialog h2 { font-size: 1.2rem; }
       .then(function (res) {
         return res.text().then(function (txt) {
           var j; try { j = JSON.parse(txt); } catch (e) { throw new Error(res.ok ? "Der Server liefert eine Webseite statt Daten." : "Serverfehler " + res.status); }
-          if (!j.ok) throw new Error(j.error === "auth" ? "Bitte neu anmelden." : j.error === "login" ? "Name oder Passwort falsch." : j.error || "Fehler");
+          if (!j.ok) throw new Error(j.error === "auth" ? "Bitte neu anmelden." : j.error === "login" ? "Name oder Passwort falsch." : j.error === "invite" ? "Dieses Konto ist noch nicht registriert. Tippe auf „Erstes Mal hier?“ und gib deinen Einladungscode ein." : j.error || "Fehler");
           return j;
         });
       }, function () { throw new Error(navigator.onLine ? "Server nicht erreichbar. Adresse prüfen." : "Kein Netz."); });
   }
-  var setupModus = false;
+  var setupModus = false, regModus = false;
   function loginInit() {
     var eigen = serverUrl() && !DB.meta.server;
     $("lServerBox").hidden = !!eigen;
@@ -818,26 +822,39 @@ dialog h2 { font-size: 1.2rem; }
     api("status", {}, url).then(function (j) { setSetup(!j.hasUsers); }, function () { setSetup(false); });
   }
   function setSetup(on) {
-    setupModus = on;
+    setupModus = on; if (on) regModus = false;
+    $("lModus").hidden = on;
+    $("lCodeBox").hidden = !regModus;
+    $("lPassLbl").textContent = regModus ? "Neues Passwort (mind. 8 Zeichen)" : "Passwort";
+    if (regModus) {
+      $("lTitel").textContent = "Registrieren";
+      $("lText").textContent = "Name und Einladungscode vom Administrator eintragen und dein eigenes Passwort festlegen.";
+      $("lPass2Box").hidden = false; $("lBtn").textContent = "Registrieren"; $("lPass").autocomplete = "new-password";
+      $("lModus").textContent = "Ich habe schon ein Passwort: anmelden";
+      return;
+    }
+    $("lModus").textContent = "Erstes Mal hier? Mit Einladungscode registrieren";
     $("lTitel").textContent = on ? "Ersten Administrator anlegen" : "Anmelden";
     $("lText").textContent = on ? "Auf diesem Server gibt es noch kein Konto. Lege jetzt dein Administratorkonto an." : "Mit deinem Konto. Danach bleibt dieses Gerät angemeldet und arbeitet auch ohne Netz.";
     $("lPass2Box").hidden = !on; $("lBtn").textContent = on ? "Konto anlegen" : "Anmelden";
     $("lPass").autocomplete = on ? "new-password" : "current-password";
   }
   $("lServer").addEventListener("change", loginInit);
+  $("lModus").addEventListener("click", function () { regModus = !regModus; $("lErr").textContent = ""; setSetup(false); });
   $("viewLogin").addEventListener("submit", function (e) {
     e.preventDefault();
     var eigen = serverUrl() && !DB.meta.server, url = eigen ? serverUrl() : $("lServer").value.trim();
     var name = $("lName").value.trim(), pw = $("lPass").value;
     if (!url || !/^https?:\/\//i.test(url)) { $("lErr").textContent = "Adresse der Schnittstelle eintragen, z. B. http://10.0.0.253:8090/api.php"; return; }
     if (!name || !pw) { $("lErr").textContent = "Name und Passwort eintragen."; return; }
-    if (setupModus && pw !== $("lPass2").value) { $("lErr").textContent = "Die Passwörter stimmen nicht überein."; return; }
+    if ((setupModus || regModus) && pw !== $("lPass2").value) { $("lErr").textContent = "Die Passwörter stimmen nicht überein."; return; }
+    if (regModus && !$("lCode").value.trim()) { $("lErr").textContent = "Einladungscode eintragen."; return; }
     $("lBtn").disabled = true; $("lErr").textContent = "";
-    api(setupModus ? "setup" : "login", { name: name, password: pw }, url).then(function (j) {
+    api(setupModus ? "setup" : regModus ? "register" : "login", { name: name, password: pw, code: $("lCode").value }, url).then(function (j) {
       if (!eigen && url !== DB.meta.server) DB.meta.seq = 0;
       if (!eigen) DB.meta.server = url;
       DB.meta.token = j.token; DB.meta.user = j.user; DB.meta.lokal = false; syncErr = "";
-      $("lPass").value = ""; $("lPass2").value = "";
+      $("lPass").value = ""; $("lPass2").value = ""; $("lCode").value = ""; regModus = false;
       persist(); show("tafel"); render(); sync();
     }, function (err) { $("lErr").textContent = err.message; }).then(function () { $("lBtn").disabled = false; });
   });
@@ -867,14 +884,19 @@ dialog h2 { font-size: 1.2rem; }
     api("users_list", {}).then(function (j) {
       $("uListe").innerHTML = j.users.map(function (u) {
         var ich = DB.meta.user && u.id === DB.meta.user.id;
-        return '<div data-uid="' + u.id + '"><span>' + esc(u.name) + (u.role === "admin" ? ' <span class="small">· Administrator</span>' : "") + (ich ? ' <span class="small">· du</span>' : "") + '</span><span style="display:flex;gap:14px"><button class="link" data-u="pw">Passwort setzen</button>' + (ich ? "" : '<button class="link red" data-u="del">Löschen</button>') + "</span></div>";
+        return '<div data-uid="' + u.id + '"><span>' + esc(u.name) + (u.role === "admin" ? ' <span class="small">· Administrator</span>' : "") + (ich ? ' <span class="small">· du</span>' : "") + (u.pending ? ' <span class="small">· wartet auf Registrierung</span>' : "") + '</span>' + (ich ? "" : '<span style="display:flex;gap:14px"><button class="link" data-u="code">' + (u.pending ? "Neuer Code" : "Passwort zurücksetzen") + '</button><button class="link red" data-u="del">Löschen</button></span>') + "</div>";
       }).join("");
     }, function (e) { $("uListe").innerHTML = ""; $("uMsg").textContent = e.message; });
   }
+  function zeigeCode(name, code) {
+    var b = $("uCode"); b.hidden = false;
+    b.innerHTML = '<span class="small">Einladungscode für <b></b>, 7 Tage gültig</span><span class="code"></span><span class="small">Gib den Code persönlich weiter. Damit registriert sich die Person in der App unter „Erstes Mal hier?“ und legt ihr Passwort selbst fest. Der Code wird nur jetzt angezeigt.</span>';
+    b.querySelector("b").textContent = name; b.querySelector(".code").textContent = code;
+  }
   $("uAdd").addEventListener("click", function () {
-    $("uMsg").textContent = "";
-    api("users_add", { name: $("uName").value.trim(), password: $("uPass").value, role: $("uRolle").value }).then(function () {
-      $("uMsg").textContent = "Konto " + $("uName").value.trim() + " angelegt."; $("uName").value = ""; $("uPass").value = ""; $("uRolle").value = "user"; ladeBenutzer();
+    var name = $("uName").value.trim(); $("uMsg").textContent = ""; $("uCode").hidden = true;
+    api("users_add", { name: name, role: $("uRolle").value }).then(function (j) {
+      zeigeCode(name, j.code); $("uName").value = ""; $("uRolle").value = "user"; ladeBenutzer();
     }, function (e) { $("uMsg").textContent = e.message; });
   });
   $("uListe").addEventListener("click", function (e) {
@@ -884,12 +906,9 @@ dialog h2 { font-size: 1.2rem; }
       confirmDlg("Konto " + name + " löschen?", "Die Person kann sich danach nicht mehr anmelden. Ihre Einträge im Protokoll bleiben.", "Löschen", function () {
         api("users_del", { id: id }).then(ladeBenutzer, function (er) { $("uMsg").textContent = er.message; });
       });
-    } else if (!row.querySelector(".pwrow")) {
-      var d = document.createElement("div"); d.className = "pwrow";
-      d.innerHTML = '<input type="password" autocomplete="new-password" aria-label="Neues Passwort" placeholder="Neues Passwort"><button class="b">Speichern</button>';
-      row.appendChild(d); d.firstChild.focus();
-      d.lastChild.addEventListener("click", function () {
-        api("users_pw", { id: id, password: d.firstChild.value }).then(function () { $("uMsg").textContent = "Passwort für " + name + " gesetzt."; d.remove(); }, function (er) { $("uMsg").textContent = er.message; });
+    } else if (b.dataset.u === "code") {
+      confirmDlg("Neuen Code für " + name + "?", "Das bisherige Passwort bzw. der alte Code gilt dann nicht mehr, und " + name + " wird auf allen Geräten abgemeldet.", "Neuen Code erstellen", function () {
+        api("users_invite", { id: id }).then(function (j) { zeigeCode(name, j.code); ladeBenutzer(); }, function (er) { $("uMsg").textContent = er.message; });
       });
     }
   });
