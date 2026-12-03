@@ -149,6 +149,9 @@ dialog h2 { font-size: 1.2rem; }
 .ulist div:first-child { border-top: 0; }
 .code { font-size: 1.6rem; font-weight: 600; letter-spacing: .08em; }
 .invite { display: grid; gap: 4px; padding: 12px; border: 2px solid var(--fg); border-radius: 6px; }
+.ro #startBox .field, .ro #btnStart, .ro #btnNeu, .ro .t [data-a]:not([data-a="funk"]), .ro .t details.more, .ro .queue button,
+.ro #funkForm, .ro #formFunk .funkrow, .ro #setEinsatz, .ro .addrow:not(#kPwBox), .ro #sListe button, .ro #btnTon { display: none !important; }
+.rolehint { font-size: .85rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
 .konto { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 @media (max-width: 420px) { .big { font-size: 3rem; } }
 </style>
@@ -193,6 +196,7 @@ dialog h2 { font-size: 1.2rem; }
     <div id="board" style="display:grid;gap:32px">
       <div style="display:grid;gap:12px">
         <div id="alerts" style="display:grid;gap:8px"></div>
+        <div class="rolehint" id="roHint" hidden>Nur lesen: Du siehst alles, kannst aber nichts eintragen.</div>
         <div class="meta">
           <label for="rt">Rettungstrupp
             <select id="rt"><option value="offen">nicht gemeldet</option><option value="anfahrt">auf Anfahrt</option><option value="bereit">bereit</option></select>
@@ -239,11 +243,12 @@ dialog h2 { font-size: 1.2rem; }
       <p id="kMsg" role="status"></p>
     </section>
     <section id="adminBox" hidden><h2>Benutzer</h2>
+      <p>Rollen: <b>Nur lesen</b> sieht Tafel und Protokoll, ändert nichts. <b>Atemschutzüberwachung</b> führt die Überwachung. <b>Administrator</b> verwaltet zusätzlich die Konten.</p>
       <p>Lege ein Konto mit Namen an. Du bekommst einen Einladungscode, mit dem die Person beim ersten Mal ihr eigenes Passwort festlegt. Der Code gilt 7 Tage. Nur mit Netz zum Server.</p>
       <div class="ulist" id="uListe"></div>
       <div style="display:grid;gap:8px">
         <input id="uName" type="text" autocomplete="off" aria-label="Name" placeholder="Name">
-        <select id="uRolle" aria-label="Rolle"><option value="user">Benutzer</option><option value="admin">Administrator</option></select>
+        <select id="uRolle" aria-label="Rolle"><option value="read">Nur lesen</option><option value="user" selected>Atemschutzüberwachung</option><option value="admin">Administrator</option></select>
         <div><button class="b pri" id="uAdd">Konto anlegen</button></div>
       </div>
       <div id="uCode" class="invite" hidden></div>
@@ -324,7 +329,10 @@ dialog h2 { font-size: 1.2rem; }
   function persist() { try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; } catch (e) { storageOk = false; } }
   function clock() { DB.meta.clock = Math.max(Date.now(), DB.meta.clock + 1); return DB.meta.clock; }
   function uid() { return DB.meta.device + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+  var ROLLEN = { read: "Nur lesen", user: "Atemschutzüberwachung", admin: "Administrator" };
+  function darf() { return !(DB.meta.token && DB.meta.user && DB.meta.user.role === "read"); }
   function put(c, i, patch) {
+    if (!darf()) return;
     var col = DB.docs[c] || (DB.docs[c] = {}), x = col[i] || (col[i] = { d: {}, f: {} }), ts = clock();
     for (var k in patch) { x.d[k] = patch[k]; x.f[k] = ts; }
     x.dirty = ts;
@@ -403,6 +411,8 @@ dialog h2 { font-size: 1.2rem; }
     var now = Date.now(), offen = [];
     document.querySelectorAll("details.more[open]").forEach(function (d) { var a = d.closest("[data-id]"); if (a) offen.push(a.dataset.id); });
     E = cur();
+    document.body.classList.toggle("ro", !darf()); $("roHint").hidden = darf();
+    $("sStd").disabled = !darf(); $("rt").disabled = !darf();
     $("startBox").hidden = !!E; $("board").hidden = !E; $("setEinsatz").hidden = !E;
     $("einsatzInfo").textContent = E ? (E.name || "Einsatz ohne Bezeichnung") : "Atemschutzüberwachung";
     var alle = trupps(E);
@@ -861,7 +871,7 @@ dialog h2 { font-size: 1.2rem; }
   $("lLokal").addEventListener("click", function () { DB.meta.lokal = true; persist(); show("tafel"); render(); });
   function renderKonto() {
     var u = DB.meta.user;
-    $("kName").innerHTML = DB.meta.token && u ? "Angemeldet als <b>" + esc(u.name) + "</b>" + (u.role === "admin" ? " · Administrator" : "") : "Nicht angemeldet";
+    $("kName").innerHTML = DB.meta.token && u ? "Angemeldet als <b>" + esc(u.name) + "</b>" + " · " + esc(ROLLEN[u.role] || u.role) : "Nicht angemeldet";
     $("kAbmelden").textContent = DB.meta.token ? "Abmelden" : "Anmelden";
     $("kPwBox").hidden = !DB.meta.token;
     var warAdmin = !$("adminBox").hidden;
@@ -884,7 +894,8 @@ dialog h2 { font-size: 1.2rem; }
     api("users_list", {}).then(function (j) {
       $("uListe").innerHTML = j.users.map(function (u) {
         var ich = DB.meta.user && u.id === DB.meta.user.id;
-        return '<div data-uid="' + u.id + '"><span>' + esc(u.name) + (u.role === "admin" ? ' <span class="small">· Administrator</span>' : "") + (ich ? ' <span class="small">· du</span>' : "") + (u.pending ? ' <span class="small">· wartet auf Registrierung</span>' : "") + '</span>' + (ich ? "" : '<span style="display:flex;gap:14px"><button class="link" data-u="code">' + (u.pending ? "Neuer Code" : "Passwort zurücksetzen") + '</button><button class="link red" data-u="del">Löschen</button></span>') + "</div>";
+        var rs = ich ? ' <span class="small">· ' + esc(ROLLEN[u.role] || u.role) + "</span>" : ' <select data-u="role" aria-label="Rolle von ' + esc(u.name) + '" style="width:auto;min-height:36px">' + ["read", "user", "admin"].map(function (r) { return '<option value="' + r + '"' + (r === u.role ? " selected" : "") + ">" + ROLLEN[r] + "</option>"; }).join("") + "</select>";
+        return '<div data-uid="' + u.id + '"><span><span>' + esc(u.name) + "</span>" + rs + (ich ? ' <span class="small">· du</span>' : "") + (u.pending ? ' <span class="small">· wartet auf Registrierung</span>' : "") + '</span>' + (ich ? "" : '<span style="display:flex;gap:14px"><button class="link" data-u="code">' + (u.pending ? "Neuer Code" : "Passwort zurücksetzen") + '</button><button class="link red" data-u="del">Löschen</button></span>') + "</div>";
       }).join("");
     }, function (e) { $("uListe").innerHTML = ""; $("uMsg").textContent = e.message; });
   }
@@ -900,7 +911,7 @@ dialog h2 { font-size: 1.2rem; }
     }, function (e) { $("uMsg").textContent = e.message; });
   });
   $("uListe").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-u]"); if (!b) return;
+    var b = e.target.closest("button[data-u]"); if (!b) return;
     var row = b.closest("[data-uid]"), id = parseInt(row.dataset.uid, 10), name = row.firstChild.firstChild.textContent;
     if (b.dataset.u === "del") {
       confirmDlg("Konto " + name + " löschen?", "Die Person kann sich danach nicht mehr anmelden. Ihre Einträge im Protokoll bleiben.", "Löschen", function () {
@@ -911,6 +922,11 @@ dialog h2 { font-size: 1.2rem; }
         api("users_invite", { id: id }).then(function (j) { zeigeCode(name, j.code); ladeBenutzer(); }, function (er) { $("uMsg").textContent = er.message; });
       });
     }
+  });
+  $("uListe").addEventListener("change", function (e) {
+    var s = e.target.closest('select[data-u="role"]'); if (!s) return;
+    var id = parseInt(s.closest("[data-uid]").dataset.uid, 10); $("uMsg").textContent = "";
+    api("users_role", { id: id, role: s.value }).then(function () { $("uMsg").textContent = "Rolle geändert. Gilt auf den Geräten ab dem nächsten Abgleich."; ladeBenutzer(); }, function (er) { $("uMsg").textContent = er.message; ladeBenutzer(); });
   });
   $("sync").addEventListener("click", function () { syncErr = ""; sync(); });
   $("logEinsatz").addEventListener("change", function () { logSel = this.value; renderLog(trupps(E)); });
