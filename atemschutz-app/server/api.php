@@ -3,7 +3,7 @@
  * Atemschutzüberwachung – Schnittstelle mit Benutzerkonten
  *
  * POST JSON { "action": "...", ... }, angemeldet über Kopfzeile X-ASU-Token.
- * Aktionen: status, setup, login, logout, users_list, users_add, users_del, users_pw, sync
+ * Aktionen: status, setup, login, register, logout, users_list, users_add, users_invite, users_del, users_pw, sync
  * sync: { since, push: [ {c, i, d, f} ] } – jedes Feld trägt einen Zeitstempel,
  * der neuere gewinnt. Antwort: alle Dokumente, die sich seit "since" geändert haben.
  */
@@ -60,6 +60,11 @@ try {
         $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created INTEGER NOT NULL, last_used INTEGER NOT NULL)');
     }
 
+    // Spalten für Einladungen (ältere Datenbanken nachrüsten)
+    foreach (['invite_hash VARCHAR(255) NULL', 'invite_expires BIGINT NULL'] as $spalte) {
+        try { $pdo->exec('ALTER TABLE asu_users ADD COLUMN ' . $spalte); } catch (Throwable $e) { /* gibt es schon */ }
+    }
+
     $jetzt = time();
     $anzahlUser = (int)$pdo->query('SELECT COUNT(*) FROM asu_users')->fetchColumn();
 
@@ -91,6 +96,12 @@ try {
         if (strlen($p) > 200) fehler(400, 'Das Passwort ist zu lang.');
         return $p;
     };
+    $neuerCode = function (): string {
+        $z = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; $c = '';
+        for ($k = 0; $k < 8; $k++) $c .= $z[random_int(0, strlen($z) - 1)];
+        return substr($c, 0, 4) . '-' . substr($c, 4);
+    };
+    $codeNorm = function ($c): string { return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)$c)); };
     $nurAdmin = function () use (&$ich) { if (!$ich) fehler(401, 'auth'); if ($ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.'); };
     $benutzer = function (array $u): array { return ['id' => (int)$u['id'], 'name' => $u['name'], 'role' => $u['role']]; };
 
@@ -110,7 +121,19 @@ try {
             $st = $pdo->prepare('SELECT * FROM asu_users WHERE name_lc = ?');
             $st->execute([mb_strtolower(trim((string)($req['name'] ?? '')))]);
             $u = $st->fetch(PDO::FETCH_ASSOC);
-            if (!$u || !password_verify((string)($req['password'] ?? ''), $u['pass'])) { usleep(800000); fehler(401, 'login'); }
+            if ($u && $u['pass'] === '' && !empty($u['invite_hash'])) fehler(401, 'invite');
+            if (!$u || $u['pass'] === '' || !password_verify((string)($req['password'] ?? ''), $u['pass'])) { usleep(800000); fehler(401, 'login'); }
+            antwort(200, ['ok' => true, 'token' => $neuesToken((int)$u['id']), 'user' => $benutzer($u)]);
+
+        case 'register':
+            $st = $pdo->prepare('SELECT * FROM asu_users WHERE name_lc = ?');
+            $st->execute([mb_strtolower(trim((string)($req['name'] ?? '')))]);
+            $u = $st->fetch(PDO::FETCH_ASSOC);
+            $code = $codeNorm($req['code'] ?? '');
+            if (!$u || empty($u['invite_hash']) || !password_verify($code, $u['invite_hash'])) { usleep(800000); fehler(401, 'Name oder Einladungscode falsch.'); }
+            if ((int)$u['invite_expires'] < $jetzt) fehler(401, 'Der Einladungscode ist abgelaufen. Bitte beim Administrator einen neuen holen.');
+            $pw = $pruefePw($req['password'] ?? '');
+            $pdo->prepare('UPDATE asu_users SET pass = ?, invite_hash = NULL, invite_expires = NULL WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), (int)$u['id']]);
             antwort(200, ['ok' => true, 'token' => $neuesToken((int)$u['id']), 'user' => $benutzer($u)]);
 
         case 'logout':
@@ -119,18 +142,31 @@ try {
 
         case 'users_list':
             $nurAdmin();
-            $liste = $pdo->query('SELECT id, name, role FROM asu_users ORDER BY name_lc')->fetchAll(PDO::FETCH_ASSOC);
-            antwort(200, ['ok' => true, 'users' => array_map($benutzer, $liste)]);
+            $liste = $pdo->query('SELECT id, name, role, pass, invite_hash FROM asu_users ORDER BY name_lc')->fetchAll(PDO::FETCH_ASSOC);
+            antwort(200, ['ok' => true, 'users' => array_map(function ($u) use ($benutzer) {
+                return $benutzer($u) + ['pending' => $u['pass'] === '' && !empty($u['invite_hash'])];
+            }, $liste)]);
 
         case 'users_add':
             $nurAdmin();
-            $name = $pruefeName($req['name'] ?? ''); $pw = $pruefePw($req['password'] ?? '');
+            $name = $pruefeName($req['name'] ?? '');
             $rolle = ($req['role'] ?? '') === 'admin' ? 'admin' : 'user';
             $st = $pdo->prepare('SELECT COUNT(*) FROM asu_users WHERE name_lc = ?'); $st->execute([mb_strtolower($name)]);
             if ((int)$st->fetchColumn() > 0) fehler(409, 'Diesen Namen gibt es schon.');
-            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created) VALUES (?, ?, ?, ?, ?)')
-                ->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), $rolle, $jetzt]);
-            antwort(200, ['ok' => true]);
+            $code = $neuerCode();
+            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, invite_hash, invite_expires) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                ->execute([$name, mb_strtolower($name), '', $rolle, $jetzt, password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400]);
+            antwort(200, ['ok' => true, 'code' => $code]);
+
+        case 'users_invite':
+            // Neuer Einladungscode: altes Passwort ungültig, alle Geräte abgemeldet
+            $nurAdmin();
+            $id = (int)($req['id'] ?? 0);
+            if ($id === $ich['id']) fehler(400, 'Das eigene Passwort bitte unter Konto ändern.');
+            $code = $neuerCode();
+            $pdo->prepare("UPDATE asu_users SET pass = '', invite_hash = ?, invite_expires = ? WHERE id = ?")->execute([password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400, $id]);
+            $pdo->prepare('DELETE FROM asu_tokens WHERE user_id = ?')->execute([$id]);
+            antwort(200, ['ok' => true, 'code' => $code]);
 
         case 'users_del':
             $nurAdmin();
@@ -142,8 +178,7 @@ try {
 
         case 'users_pw':
             if (!$ich) fehler(401, 'auth');
-            $id = (int)($req['id'] ?? $ich['id']);
-            if ($id !== $ich['id'] && $ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.');
+            $id = $ich['id'];
             $pw = $pruefePw($req['password'] ?? '');
             $pdo->prepare('UPDATE asu_users SET pass = ? WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), $id]);
             // Andere Anmeldungen dieses Kontos beenden, die aktuelle bleibt
