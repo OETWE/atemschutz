@@ -103,6 +103,8 @@ try {
     };
     $codeNorm = function ($c): string { return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)$c)); };
     $nurAdmin = function () use (&$ich) { if (!$ich) fehler(401, 'auth'); if ($ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.'); };
+    // Rollen: read = nur lesen, user = Atemschutzüberwachung, admin = Administrator
+    $pruefeRolle = function ($r): string { $r = (string)$r; if (!in_array($r, ['read', 'user', 'admin'], true)) fehler(400, 'Unbekannte Rolle.'); return $r; };
     $benutzer = function (array $u): array { return ['id' => (int)$u['id'], 'name' => $u['name'], 'role' => $u['role']]; };
 
     switch ($action) {
@@ -150,7 +152,7 @@ try {
         case 'users_add':
             $nurAdmin();
             $name = $pruefeName($req['name'] ?? '');
-            $rolle = ($req['role'] ?? '') === 'admin' ? 'admin' : 'user';
+            $rolle = $pruefeRolle($req['role'] ?? 'user');
             $st = $pdo->prepare('SELECT COUNT(*) FROM asu_users WHERE name_lc = ?'); $st->execute([mb_strtolower($name)]);
             if ((int)$st->fetchColumn() > 0) fehler(409, 'Diesen Namen gibt es schon.');
             $code = $neuerCode();
@@ -167,6 +169,13 @@ try {
             $pdo->prepare("UPDATE asu_users SET pass = '', invite_hash = ?, invite_expires = ? WHERE id = ?")->execute([password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400, $id]);
             $pdo->prepare('DELETE FROM asu_tokens WHERE user_id = ?')->execute([$id]);
             antwort(200, ['ok' => true, 'code' => $code]);
+
+        case 'users_role':
+            $nurAdmin();
+            $id = (int)($req['id'] ?? 0);
+            if ($id === $ich['id']) fehler(400, 'Die eigene Rolle kann nicht geändert werden.');
+            $pdo->prepare('UPDATE asu_users SET role = ? WHERE id = ?')->execute([$pruefeRolle($req['role'] ?? ''), $id]);
+            antwort(200, ['ok' => true]);
 
         case 'users_del':
             $nurAdmin();
@@ -196,6 +205,7 @@ try {
     /* ---------- Abgleich ---------- */
     $since = max(0, (int)($req['since'] ?? 0));
     $push = is_array($req['push'] ?? null) ? $req['push'] : [];
+    if ($ich['role'] === 'read') $push = []; // Nur-Lesen-Konten dürfen nichts ändern
     $erlaubt = ['einsatz', 'trupp', 'report', 'log', 'person', 'config'];
 
     if ($push) {
