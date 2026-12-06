@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 mkdir -p webserver/data webserver/fonts
 cp www/index.html webserver/
 cp www/fonts/* webserver/fonts/
-cp www/capacitor.js webserver/
+cp www/capacitor.js www/manifest.json webserver/
+mkdir -p webserver/icons && cp www/icons/* webserver/icons/
 cp server/api.php server/config.sample.php server/.htaccess webserver/
 cp server/data/.htaccess webserver/data/
 echo "Fertig: webserver/ hochladen, config.sample.php nach config.php kopieren und anpassen."

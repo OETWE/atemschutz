@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e3242b"/>
+      <stop offset="1" stop-color="#9e1016"/>
+    </linearGradient>
+    <linearGradient id="helm" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c9ccd2"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7fb6d9"/>
+      <stop offset="1" stop-color="#1d4363"/>
+    </linearGradient>
+    <linearGradient id="jacke" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3a5c"/>
+      <stop offset="1" stop-color="#18223a"/>
+    </linearGradient>
+    <clipPath id="rund"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#rund)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <!-- Lichtschein -->
+    <circle cx="256" cy="240" r="200" fill="#ffffff" opacity="0.07"/>
+
+    <!-- Schultern / Einsatzjacke -->
+    <path d="M70 512 C70 418 150 372 256 372 C362 372 442 418 442 512 Z" fill="url(#jacke)"/>
+    <!-- Reflexstreifen -->
+    <path d="M78 462 C120 448 180 442 256 442 C332 442 392 448 434 462 L438 486 C394 472 332 466 256 466 C180 466 118 472 74 486 Z" fill="#d4e600"/>
+    <path d="M77 470 C120 457 180 451 256 451 C332 451 392 457 435 470 L436 477 C392 464 332 458 256 458 C180 458 120 464 76 477 Z" fill="#e8ecef"/>
+    <!-- Tragegurte PA -->
+    <path d="M150 400 L178 392 L196 512 L162 512 Z" fill="#111827"/>
+    <path d="M362 400 L334 392 L316 512 L350 512 Z" fill="#111827"/>
+
+    <!-- Nackenschutz -->
+    <path d="M150 238 C140 300 160 345 196 362 L316 362 C352 345 372 300 362 238 Z" fill="#3a3f47"/>
+
+    <!-- Vollmaske (Gummikörper) -->
+    <path d="M186 214 Q256 192 326 214 Q350 300 306 352 Q256 384 206 352 Q162 300 186 214 Z" fill="#1c1f24"/>
+    <!-- Sichtscheibe -->
+    <path d="M200 224 Q256 208 312 224 Q324 268 304 300 Q256 318 208 300 Q188 268 200 224 Z" fill="url(#visor)"/>
+    <path d="M214 232 Q238 222 262 222 Q238 240 226 286 Q206 262 214 232 Z" fill="#ffffff" opacity="0.35"/>
+    <!-- Lungenautomat -->
+    <circle cx="256" cy="336" r="30" fill="#2c3038" stroke="#5b616b" stroke-width="5"/>
+    <circle cx="256" cy="336" r="15" fill="#5b616b"/>
+    <circle cx="256" cy="336" r="7" fill="#e3242b"/>
+
+    <!-- Helm -->
+    <path d="M142 236 C142 150 194 104 256 104 C318 104 370 150 370 236 C330 220 290 214 256 214 C222 214 182 220 142 236 Z" fill="url(#helm)"/>
+    <!-- Helmkamm -->
+    <path d="M246 108 Q256 104 266 108 L262 214 L250 214 Z" fill="#b5b9c0" opacity="0.6"/>
+    <!-- Reflexstreifen Helm -->
+    <path d="M148 196 C180 178 220 170 256 170 C292 170 332 178 364 196 L366 214 C332 198 292 190 256 190 C220 190 180 198 146 214 Z" fill="#d4e600"/>
+    <!-- Glanz -->
+    <path d="M182 168 C192 136 218 120 240 116 C220 132 206 150 200 172 Z" fill="#ffffff" opacity="0.8"/>
+    <!-- Helmrand -->
+    <path d="M136 238 C182 218 222 212 256 212 C290 212 330 218 376 238 L372 250 C330 232 290 226 256 226 C222 226 182 232 140 250 Z" fill="#8d929b"/>
+  </g>
+</svg>
