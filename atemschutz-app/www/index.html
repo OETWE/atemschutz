@@ -132,8 +132,13 @@ details.more .row { margin-top: 4px; }
 .field > span, .lbl { font-size: .85rem; color: var(--muted); }
 input[type], select { width: 100%; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); }
 .addrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.plist div { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); }
-.plist div:first-child { border-top: 0; }
+.plist > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.plist .pn { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.plist .pn small { display: block; font-size: .8rem; color: var(--crit); font-weight: 500; }
+.plist .pc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.plist select, .plist input[type="date"] { width: auto; min-height: 40px; }
+.plist label { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
+.plist > div:first-child { border-top: 0; }
 
 dialog { border: 0; border-radius: 8px; padding: 0; background: var(--bg); color: var(--fg); width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
 dialog::backdrop { background: rgba(0, 0, 0, .5); }
@@ -237,7 +242,7 @@ dialog h2 { font-size: 1.2rem; }
       <div><button class="b red" id="btnEnde">Einsatz beenden</button></div>
     </section>
     <section><h2>Geräteträger</h2>
-      <p>Stehen beim Vorbereiten eines Trupps im Auswahlmenü und werden mit allen Geräten abgeglichen.</p>
+      <p>Stehen beim Vorbereiten eines Trupps im Auswahlmenü und werden mit allen Geräten abgeglichen. Wer verletzt ist oder keine gültige Untersuchung hat, kann nicht eingeteilt werden.</p>
       <div class="addrow"><input id="sNeu" type="text" aria-label="Name" placeholder="Name" autocomplete="off"><button class="b pri" id="sNeuBtn">Anlegen</button></div>
       <div class="plist" id="sListe"></div>
     </section>
@@ -366,6 +371,18 @@ dialog h2 { font-size: 1.2rem; }
   /* ---------- Fachliche Sicht ---------- */
   function cur() { return all("einsatz").filter(function (e) { return !e.closed; }).sort(function (a, b) { return b.start - a.start; })[0] || null; }
   function cfg() { var c = get("config", "main") || {}; return { stdZeit: c.stdZeit || 30 }; }
+  var STATUS = { ok: "Einsatzbereit", verletzt: "Verletzt", untersuchung: "Untersuchung fehlt" };
+  function heute() { var d = new Date(); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); }
+  function personDoc(n) { return get("person", String(n).toLowerCase()) || {}; }
+  // Grund, warum jemand nicht eingeteilt werden darf, sonst ""
+  function sperre(n) {
+    var p = personDoc(n);
+    if (p.status === "verletzt") return "verletzt";
+    if (p.status === "untersuchung") return "Untersuchung fehlt";
+    if (p.untBis && p.untBis < heute()) return "Untersuchung abgelaufen";
+    return "";
+  }
+  function datumText(iso) { var x = String(iso).split("-"); return x.length === 3 ? x[2] + "." + x[1] + "." + x[0] : iso; }
   function personen() { return all("person").map(function (p) { return p.name; }).sort(function (a, b) { return a.localeCompare(b, "de"); }); }
   function trupps(e) {
     if (!e) return [];
@@ -459,13 +476,23 @@ dialog h2 { font-size: 1.2rem; }
     if (document.activeElement !== $("sStd")) $("sStd").value = cfg().stdZeit;
     renderKonto();
     var ps = personen();
-    $("sListe").innerHTML = ps.length ? ps.map(function (p) { return "<div><span>" + esc(p) + '</span><button class="link red" data-name="' + esc(p) + '">Entfernen</button></div>'; }).join("") : "<p>Noch keine Geräteträger angelegt.</p>";
+    if (!$("sListe").contains(document.activeElement)) $("sListe").innerHTML = ps.length ? ps.map(function (n) {
+      var d = personDoc(n), st = d.status || "ok", sp = sperre(n), dis = darf() ? "" : " disabled";
+      return '<div data-p="' + esc(n) + '"><span class="pn">' + esc(n) + (sp ? "<small>" + esc(sp.charAt(0).toUpperCase() + sp.slice(1)) + "</small>" : "") + '</span><span class="pc">' +
+        '<select data-f="status" aria-label="Status von ' + esc(n) + '"' + dis + ">" + Object.keys(STATUS).map(function (k) { return '<option value="' + k + '"' + (k === st ? " selected" : "") + ">" + STATUS[k] + "</option>"; }).join("") + "</select>" +
+        '<label>Untersuchung bis <input type="date" data-f="untBis" value="' + esc(d.untBis || "") + '"' + dis + "></label>" +
+        '<button class="link red" data-name="' + esc(n) + '">Entfernen</button></span></div>';
+    }).join("") : "<p>Noch keine Geräteträger angelegt.</p>";
 
     renderLog(alle);
 
     var a = [];
     if (alle.some(function (t) { return t.notfall && t.status === "laeuft"; })) a.push('<div class="alert">Notfall gemeldet. Rettungstrupp einsetzen.</div>');
     if (aktiv.length && E.rettung !== "bereit" && E.rettung !== "anfahrt") a.push('<div class="alert">Kein Rettungstrupp gemeldet.</div>');
+    alle.forEach(function (t) {
+      if (t.status !== "bereit") return;
+      t.traeger.forEach(function (x) { var sp = sperre(x.name); if (sp) a.push('<div class="alert">' + esc(x.name) + " in " + esc(t.name) + ": " + esc(sp) + ". Bitte austauschen.</div>"); });
+    });
     if (!storageOk) a.push('<div class="alert">Speicher voll oder gesperrt. Einträge gehen beim Schließen verloren.</div>');
     $("alerts").innerHTML = a.join("");
 
@@ -674,7 +701,7 @@ dialog h2 { font-size: 1.2rem; }
     function opt(v, txt, off) { var o = document.createElement("option"); o.value = v; o.textContent = txt; o.disabled = !!off; sel.appendChild(o); }
     opt("", "Auswählen");
     var namen = ps.slice(); if (name && namen.indexOf(name) < 0) namen.push(name);
-    namen.sort(function (a, b) { return a.localeCompare(b, "de"); }).forEach(function (x) { var b = belegt.indexOf(x) >= 0; opt(x, x + (b ? " (eingeteilt)" : ""), b); });
+    namen.sort(function (a, b) { return a.localeCompare(b, "de"); }).forEach(function (x) { var b = belegt.indexOf(x) >= 0; var sp = sperre(x); opt(x, x + (b ? " (eingeteilt)" : sp ? " (" + sp + ")" : ""), b || !!sp); });
     opt("__neu", "+ Neu anlegen");
     sel.value = name || (ps.length ? "" : "__neu");
     neu.hidden = sel.value !== "__neu";
@@ -701,6 +728,7 @@ dialog h2 { font-size: 1.2rem; }
     if (!name) err = "Bezeichnung fehlt.";
     else if (!rows.length) err = "Mindestens einen Geräteträger auswählen.";
     else if (rows.some(function (x, i) { return rows.findIndex(function (y) { return y.name === x.name; }) !== i; })) err = "Jeder Geräteträger nur einmal.";
+    else if (rows.some(function (x) { return sperre(x.name); })) { var g = rows.filter(function (x) { return sperre(x.name); })[0]; err = g.name + ": " + sperre(g.name) + ". Nicht einteilbar."; }
     else if (rows.some(function (x) { return !(x.druck > 0 && x.druck <= 350); })) err = "Druck zwischen 1 und 350 bar.";
     else if (!(plan > 0 && plan <= 120)) err = "Einsatzzeit zwischen 1 und 120 Minuten.";
     if (err) { $("dErr").textContent = err; return; }
@@ -806,6 +834,14 @@ dialog h2 { font-size: 1.2rem; }
   function personAnlegen() { var i = $("sNeu"), n = i.value.trim(); if (n) { addPerson(n); i.value = ""; render(); } i.focus(); }
   $("sNeuBtn").addEventListener("click", personAnlegen);
   $("sNeu").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); personAnlegen(); } });
+  $("sListe").addEventListener("change", function (e) {
+    var f = e.target.dataset.f, row = e.target.closest("[data-p]"); if (!f || !row) return;
+    var n = row.dataset.p, patch = { name: n }; patch[f] = e.target.value;
+    if ((personDoc(n)[f] || (f === "status" ? "ok" : "")) === e.target.value) return;
+    put("person", n.toLowerCase(), patch);
+    if (E) log("Geräteträger", n + ": " + (f === "status" ? STATUS[e.target.value] : "Untersuchung gültig bis " + (e.target.value ? datumText(e.target.value) : "–")));
+    e.target.blur(); render();
+  });
   $("sListe").addEventListener("click", function (e) {
     var b = e.target.closest("[data-name]"); if (!b) return;
     put("person", b.dataset.name.toLowerCase(), { name: b.dataset.name, del: true }); render();
