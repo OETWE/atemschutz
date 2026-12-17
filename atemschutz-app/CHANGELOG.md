@@ -24,6 +24,12 @@
 - Neue App mit älterem Webserver funktioniert. Unter Einstellungen > Konto erscheint ein Hinweis, `api.php` zu aktualisieren.
 - Ältere App mit neuem Webserver funktioniert ebenfalls.
 
+**Sicherheit und Speicher**
+- Eingeschleuster Code in Trupp- oder Einsatzdaten wird nicht mehr ausgeführt, sondern nur als Text angezeigt.
+- Die App speichert jetzt in der Browser-Datenbank (IndexedDB) statt im localStorage. Damit ist nach einigen Jahren Einsätzen nicht mehr bei rund 5 MB Schluss. Vorhandene Daten werden beim ersten Start automatisch übernommen.
+- „Gesehen“ am Sperrbildschirm steht jetzt auch im Protokoll.
+- Anmeldung und Einsatzdaten landen nicht mehr in Android-Sicherungen.
+
 **Webserver:** `index.html` und `api.php` aktualisieren.
 
 ## 1.1.8

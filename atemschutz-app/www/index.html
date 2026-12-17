@@ -431,7 +431,31 @@ dialog h2 { font-size: 1.2rem; }
     return { docs: {}, meta: { device: Math.random().toString(36).slice(2, 8), seq: 0, server: "", token: "", user: null, lokal: false, clock: 0, lastSync: 0 } };
   })();
   var storageOk = true;
-  function persist() { try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; } catch (e) { storageOk = false; } }
+  // Gespeichert wird in IndexedDB: localStorage fasst nur rund 5 MB, das reicht nicht für Jahre an Einsätzen.
+  // Ohne IndexedDB (sehr alte Browser) weiter im localStorage.
+  var idb = null, kanal = window.BroadcastChannel ? new BroadcastChannel(LS) : null;
+  function persist() {
+    if (kanal) try { kanal.postMessage(DB); } catch (e) {}
+    if (!idb) { try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; } catch (e) { storageOk = false; } return; }
+    try {
+      var tx = idb.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(DB, LS);
+      tx.oncomplete = function () { storageOk = true; if (localStorage.getItem(LS)) localStorage.removeItem(LS); };
+      tx.onerror = tx.onabort = function () { storageOk = false; };
+    } catch (e) { storageOk = false; }
+  }
+  function laden(fertig) {
+    var r; try { r = indexedDB.open("atemschutz", 1); } catch (e) { return fertig(); }
+    r.onupgradeneeded = function () { r.result.createObjectStore("kv"); };
+    r.onerror = function () { fertig(); };
+    r.onsuccess = function () {
+      try {
+        var g = r.result.transaction("kv").objectStore("kv").get(LS);
+        g.onsuccess = function () { idb = r.result; var j = g.result; if (j && j.docs && j.meta) DB = j; fertig(); };
+        g.onerror = function () { fertig(); };
+      } catch (e) { fertig(); }
+    };
+  }
   function clock() { DB.meta.clock = Math.max(Date.now(), DB.meta.clock + 1); return DB.meta.clock; }
   function uid() { return DB.meta.device + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
   var ROLLEN = { read: "Nur lesen", user: "Atemschutzüberwachung", admin: "Administrator" };
@@ -624,7 +648,7 @@ dialog h2 { font-size: 1.2rem; }
     var es = all("einsatz").sort(function (a, b) { return b.start - a.start; });
     if (!ausSel || !es.some(function (e) { return e.id === ausSel; })) ausSel = es[0] ? es[0].id : "";
     $("aEinsatz").innerHTML = es.length ? es.map(function (e) {
-      return '<option value="' + e.id + '">' + esc((e.name || "Einsatz") + " · " + datum(e.start) + (e.uebung ? " · Übung" : "") + (e.closed ? "" : " · läuft")) + "</option>";
+      return '<option value="' + esc(e.id) + '">' + esc((e.name || "Einsatz") + " · " + datum(e.start) + (e.uebung ? " · Übung" : "") + (e.closed ? "" : " · läuft")) + "</option>";
     }).join("") : '<option value="">Noch kein Einsatz</option>';
     $("aEinsatz").value = ausSel;
     var fe = get("einsatz", ausSel), rows = [];
@@ -636,8 +660,8 @@ dialog h2 { font-size: 1.2rem; }
     var nOk = rows.filter(function (r) { return r.ok; }).length;
     $("aFuellInfo").textContent = rows.length ? nOk + " von " + rows.length + " Flaschen gefüllt bzw. getauscht. Abhaken, sobald eine Flasche wieder voll am Gerät ist." : "";
     if (!$("aFuell").contains(document.activeElement)) $("aFuell").innerHTML = rows.length ? rows.map(function (r) {
-      return '<label><input type="checkbox" data-t="' + r.t.id + '" data-i="' + r.i + '"' + (r.ok ? " checked" : "") + (r.drin || !darf() ? " disabled" : "") + '><span class="w' + (r.ok ? " ok" : "") + '">' + esc(r.name) + ' <span class="small">· ' + esc(r.t.name) + "</span></span>" +
-        '<span class="small">' + (r.drin ? "noch im Einsatz" : "Rest " + r.rest + " bar") + "</span></label>";
+      return '<label><input type="checkbox" data-t="' + esc(r.t.id) + '" data-i="' + r.i + '"' + (r.ok ? " checked" : "") + (r.drin || !darf() ? " disabled" : "") + '><span class="w' + (r.ok ? " ok" : "") + '">' + esc(r.name) + ' <span class="small">· ' + esc(r.t.name) + "</span></span>" +
+        '<span class="small">' + (r.drin ? "noch im Einsatz" : "Rest " + esc(r.rest) + " bar") + "</span></label>";
     }).join("") : '<p class="empty">In diesem Einsatz war noch kein Trupp unter Atemschutz.</p>';
 
     // Statistik
@@ -691,12 +715,12 @@ dialog h2 { font-size: 1.2rem; }
   /* ---------- Darstellung ---------- */
   function aktivCard(t, now) {
     var L = lage(t, now), w = letzteWerte(t), lr = t.reports[t.reports.length - 1];
-    var h = '<article class="t" data-id="' + t.id + '" data-lage="' + L.k + '">';
+    var h = '<article class="t" data-id="' + esc(t.id) + '" data-lage="' + L.k + '">';
     h += '<div class="th"><h3>' + esc(t.name) + '</h3><span class="st">' + esc(L.text) + "</span></div>";
     if (t.ziel) h += '<div class="ziel">' + esc(t.ziel) + "</div>";
     h += '<div class="time"><span class="big" data-f="rest"></span><span class="sub" data-f="sub"></span></div>';
     h += '<div class="track"><i data-f="bar"></i><u style="left:33.33%"></u><u style="left:66.66%"></u></div>';
-    h += '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + w[i] + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
+    h += '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + esc(w[i]) + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
     h += '<div class="row"><button class="b' + (L.k === "abfrage" || L.k === "kontakt" ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b' + (L.k === "ueber" ? " pri" : "") + '" data-a="zurueck">Zurück</button><button class="b" data-a="funk">Funk</button></div>';
     h += '<details class="more"><summary>Mehr</summary><div class="row">';
     if (L.k === "abfrage") h += '<button class="b" data-a="kontakt">Keine Antwort</button>';
@@ -729,13 +753,13 @@ dialog h2 { font-size: 1.2rem; }
     var q = alle.filter(function (t) { return t.status === "bereit"; }), h = "";
     if (q.length) {
       var n = q[0];
-      h += '<article class="t next" data-id="' + n.id + '"><div class="th"><h3>' + esc(n.name) + '</h3><span class="small">' + n.planMin + " min</span></div>";
+      h += '<article class="t next" data-id="' + esc(n.id) + '"><div class="th"><h3>' + esc(n.name) + '</h3><span class="small">' + esc(n.planMin) + " min</span></div>";
       if (n.ziel) h += '<div class="ziel">' + esc(n.ziel) + "</div>";
-      h += '<div class="ppl">' + n.traeger.map(function (x) { return "<span>" + esc(x.name) + " <b>" + x.druck + "</b></span>"; }).join("") + '<span class="small">bar</span></div>';
+      h += '<div class="ppl">' + n.traeger.map(function (x) { return "<span>" + esc(x.name) + " <b>" + esc(x.druck) + "</b></span>"; }).join("") + '<span class="small">bar</span></div>';
       h += '<div class="row"><button class="b pri" data-a="start">Lungenautomat angeschlossen</button></div>';
       h += '<div class="row" style="gap:16px"><button class="link" data-a="edit">Bearbeiten</button><button class="link red" data-a="del">Entfernen</button></div></article>';
       if (q.length > 1) h += '<div class="queue">' + q.slice(1).map(function (t) {
-        return '<div data-id="' + t.id + '"><span>' + esc(t.name) + ' <span class="small">' + esc(t.traeger.map(function (x) { return x.name; }).join(", ")) + '</span></span><span style="display:flex;gap:14px"><button class="link" data-a="vor">Vorziehen</button><button class="link" data-a="edit">Bearbeiten</button></span></div>';
+        return '<div data-id="' + esc(t.id) + '"><span>' + esc(t.name) + ' <span class="small">' + esc(t.traeger.map(function (x) { return x.name; }).join(", ")) + '</span></span><span style="display:flex;gap:14px"><button class="link" data-a="vor">Vorziehen</button><button class="link" data-a="edit">Bearbeiten</button></span></div>';
       }).join("") + "</div>";
     } else h += '<p class="empty">Kein Trupp vorbereitet.</p>';
     h += '<div><button class="b' + (q.length ? "" : " pri") + '" id="btnNeu">+ Trupp vorbereiten</button></div>';
@@ -779,7 +803,7 @@ dialog h2 { font-size: 1.2rem; }
     if (!storageOk) a.push('<div class="alert">Speicher voll oder gesperrt. Einträge gehen beim Schließen verloren.</div>');
     $("alerts").innerHTML = a.join("");
 
-    offen.forEach(function (id) { var d = document.querySelector('[data-id="' + id + '"] details.more'); if (d) d.open = true; });
+    offen.forEach(function (id) { var d = document.querySelector('[data-id="' + CSS.escape(id) + '"] details.more'); if (d) d.open = true; });
     keepAwake(!!E);
     lastSig = "";
     tick();
@@ -790,7 +814,7 @@ dialog h2 { font-size: 1.2rem; }
     var es = all("einsatz").sort(function (a, b) { return b.start - a.start; });
     if (!logSel || !es.some(function (e) { return e.id === logSel; })) logSel = E ? E.id : (es[0] ? es[0].id : "");
     $("logEinsatz").innerHTML = es.length ? es.map(function (e) {
-      return '<option value="' + e.id + '">' + esc((e.name || "Einsatz") + " · " + datum(e.start) + " " + hm(e.start) + (e.uebung ? " · Übung" : "") + (e.closed ? "" : " · läuft")) + "</option>";
+      return '<option value="' + esc(e.id) + '">' + esc((e.name || "Einsatz") + " · " + datum(e.start) + " " + hm(e.start) + (e.uebung ? " · Übung" : "") + (e.closed ? "" : " · läuft")) + "</option>";
     }).join("") : '<option value="">Noch kein Einsatz</option>';
     $("logEinsatz").value = logSel;
     var istAktuell = E && logSel === E.id;
@@ -819,7 +843,7 @@ dialog h2 { font-size: 1.2rem; }
       if (L.rank < 3) level = 2; else if (L.rank === 3 && !level) level = 1;
       var nx = naechsteAbfrage(t, now);
       if (nx && nx.in > 0 && (next == null || nx.in < next)) next = nx.in;
-      var el = document.querySelector('.t[data-id="' + t.id + '"]');
+      var el = document.querySelector('.t[data-id="' + CSS.escape(t.id) + '"]');
       if (!el || !el.querySelector('[data-f="rest"]')) return;
       var plan = t.planMin * MIN, used = now - t.start, rem = plan - used;
       el.querySelector('[data-f="rest"]').textContent = (rem < 0 ? "+" : "") + mmss(rem);
@@ -1418,24 +1442,27 @@ dialog h2 { font-size: 1.2rem; }
   });
   window.addEventListener("online", function () { syncErr = ""; sync(); });
   window.addEventListener("offline", function () { syncErr = "offline"; syncLabel(); });
-  window.addEventListener("storage", function (e) { if (e.key === LS) { try { DB = JSON.parse(e.newValue); render(); } catch (x) {} } });
+  // Zweiter Tab im selben Browser: dessen Stand übernehmen
+  if (kanal) kanal.onmessage = function (e) { if (e.data && e.data.docs && e.data.meta) { DB = e.data; render(); } };
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake = null; bgPruefen().then(render); render(); sync(); } });
 
   var APP_VERSION = "__APP_VERSION__";
   $("appVersion").textContent = "Version " + (APP_VERSION.indexOf("__") === 0 ? "Entwicklung" : APP_VERSION);
-  persist();
-  show("tafel");
-  render();
-  bgPruefen();
-  setInterval(tick, 1000);
-  // Während eines Einsatzes alle 3 s abgleichen, damit ein Alarm schnell ankommt, sonst alle 10 s
-  var syncZuletzt = 0;
-  setInterval(function () {
-    if (document.hidden) return;
-    var n = Date.now();
-    if (cur() || n - syncZuletzt >= 10000) { syncZuletzt = n; sync(); }
-  }, 3000);
-  sync();
+  laden(function () {
+    persist();
+    show("tafel");
+    render();
+    bgPruefen();
+    setInterval(tick, 1000);
+    // Während eines Einsatzes alle 3 s abgleichen, damit ein Alarm schnell ankommt, sonst alle 10 s
+    var syncZuletzt = 0;
+    setInterval(function () {
+      if (document.hidden) return;
+      var n = Date.now();
+      if (cur() || n - syncZuletzt >= 10000) { syncZuletzt = n; sync(); }
+    }, 3000);
+    sync();
+  });
 })();
 </script>
 </body>
