@@ -61,8 +61,12 @@ try {
     }
 
     // Spalten für Einladungen (ältere Datenbanken nachrüsten)
-    foreach (['invite_hash VARCHAR(255) NULL', 'invite_expires BIGINT NULL'] as $spalte) {
-        try { $pdo->exec('ALTER TABLE asu_users ADD COLUMN ' . $spalte); } catch (Throwable $e) { /* gibt es schon */ }
+    foreach (['invite_hash VARCHAR(255) NULL', 'invite_expires BIGINT NULL', 'alarm INTEGER NOT NULL DEFAULT 0'] as $spalte) {
+        try {
+            $pdo->exec('ALTER TABLE asu_users ADD COLUMN ' . $spalte);
+            // Neu nachgerüstet: Administratoren bekommen den Alarm von Anfang an
+            if (strpos($spalte, 'alarm ') === 0) $pdo->exec("UPDATE asu_users SET alarm = 1 WHERE role = 'admin'");
+        } catch (Throwable $e) { /* gibt es schon */ }
     }
 
     $jetzt = time();
@@ -71,7 +75,7 @@ try {
     $ich = null;
     $tokenRoh = (string)($_SERVER['HTTP_X_ASU_TOKEN'] ?? '');
     if ($tokenRoh !== '') {
-        $st = $pdo->prepare('SELECT u.id, u.name, u.role FROM asu_tokens t JOIN asu_users u ON u.id = t.user_id WHERE t.token = ?');
+        $st = $pdo->prepare('SELECT u.id, u.name, u.role, u.alarm FROM asu_tokens t JOIN asu_users u ON u.id = t.user_id WHERE t.token = ?');
         $st->execute([hash('sha256', $tokenRoh)]);
         $ich = $st->fetch(PDO::FETCH_ASSOC) ?: null;
         if ($ich) {
@@ -105,7 +109,8 @@ try {
     $nurAdmin = function () use (&$ich) { if (!$ich) fehler(401, 'auth'); if ($ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.'); };
     // Rollen: read = nur lesen, user = Atemschutzüberwachung, admin = Administrator
     $pruefeRolle = function ($r): string { $r = (string)$r; if (!in_array($r, ['read', 'user', 'admin'], true)) fehler(400, 'Unbekannte Rolle.'); return $r; };
-    $benutzer = function (array $u): array { return ['id' => (int)$u['id'], 'name' => $u['name'], 'role' => $u['role']]; };
+    // alarm = bekommt den „Alarm an alle“ auf seinem Gerät
+    $benutzer = function (array $u): array { return ['id' => (int)$u['id'], 'name' => $u['name'], 'role' => $u['role'], 'alarm' => !empty($u['alarm'])]; };
 
     switch ($action) {
         case 'status':
@@ -114,10 +119,10 @@ try {
         case 'setup':
             if ($anzahlUser > 0) fehler(403, 'Es gibt schon Konten. Bitte anmelden.');
             $name = $pruefeName($req['name'] ?? ''); $pw = $pruefePw($req['password'] ?? '');
-            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created) VALUES (?, ?, ?, ?, ?)')
+            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, alarm) VALUES (?, ?, ?, ?, ?, 1)')
                 ->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), 'admin', $jetzt]);
             $id = (int)$pdo->lastInsertId();
-            antwort(200, ['ok' => true, 'token' => $neuesToken($id), 'user' => ['id' => $id, 'name' => $name, 'role' => 'admin']]);
+            antwort(200, ['ok' => true, 'token' => $neuesToken($id), 'user' => ['id' => $id, 'name' => $name, 'role' => 'admin', 'alarm' => true]]);
 
         case 'login':
             $st = $pdo->prepare('SELECT * FROM asu_users WHERE name_lc = ?');
@@ -144,7 +149,7 @@ try {
 
         case 'users_list':
             $nurAdmin();
-            $liste = $pdo->query('SELECT id, name, role, pass, invite_hash FROM asu_users ORDER BY name_lc')->fetchAll(PDO::FETCH_ASSOC);
+            $liste = $pdo->query('SELECT id, name, role, alarm, pass, invite_hash FROM asu_users ORDER BY name_lc')->fetchAll(PDO::FETCH_ASSOC);
             antwort(200, ['ok' => true, 'users' => array_map(function ($u) use ($benutzer) {
                 return $benutzer($u) + ['pending' => $u['pass'] === '' && !empty($u['invite_hash'])];
             }, $liste)]);
@@ -175,6 +180,11 @@ try {
             $id = (int)($req['id'] ?? 0);
             if ($id === $ich['id']) fehler(400, 'Die eigene Rolle kann nicht geändert werden.');
             $pdo->prepare('UPDATE asu_users SET role = ? WHERE id = ?')->execute([$pruefeRolle($req['role'] ?? ''), $id]);
+            antwort(200, ['ok' => true]);
+
+        case 'users_alarm':
+            $nurAdmin();
+            $pdo->prepare('UPDATE asu_users SET alarm = ? WHERE id = ?')->execute([!empty($req['alarm']) ? 1 : 0, (int)($req['id'] ?? 0)]);
             antwort(200, ['ok' => true]);
 
         case 'users_del':

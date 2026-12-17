@@ -65,6 +65,20 @@ main { padding-block: 20px 64px; display: grid; gap: 32px; }
 .meta select { min-height: 40px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); padding: 0 8px; width: auto; }
 .meta label { display: flex; gap: 8px; align-items: center; }
 .alert { padding: 10px 12px; border-radius: 4px; background: var(--crit-bg); color: var(--crit); font-weight: 500; }
+.alert.alarm { background: var(--crit); color: #fff; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+.alert.alarm .link { color: #fff; text-decoration: underline; }
+#btnAlarm { min-height: 44px; }
+dialog.alarmov { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border-radius: 0; padding: 24px; background: #c0211a; color: #fff; text-align: center; animation: blink 1s steps(2, start) infinite; }
+dialog.alarmov[open] { display: grid; place-items: center; }
+@keyframes blink { 50% { background: #7a0f0a; } }
+@media (prefers-reduced-motion: reduce) { .alarmov { animation: none; } }
+.alarmov .in { display: grid; gap: 16px; max-width: 520px; }
+.alarmov .kopf { font-size: 3.4rem; font-weight: 600; letter-spacing: .06em; margin: 0; line-height: 1; }
+.alarmov .txt { font-size: 1.7rem; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
+.alarmov .wer { margin: 0; opacity: .9; }
+.alarmov .b { background: #fff; color: #121417; border: 0; font-size: 1.1rem; min-height: 56px; }
+.agrund { display: flex; flex-wrap: wrap; gap: 8px; }
+.agrund .b[aria-pressed="true"] { background: var(--crit); color: #fff; border-color: var(--crit); }
 
 section { display: grid; gap: 12px; }
 section > h2 { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -239,6 +253,7 @@ dialog h2 { font-size: 1.2rem; }
           </label>
           <span id="summe"></span>
           <button class="link" id="btnTon">Ton ein</button>
+          <button class="b red" id="btnAlarm">Alarm an alle</button>
         </div>
       </div>
       <section><h2>Im Einsatz</h2><div class="list" id="aktiv"></div></section>
@@ -300,6 +315,7 @@ dialog h2 { font-size: 1.2rem; }
     </section>
     <section id="adminBox" hidden><h2>Benutzer</h2>
       <p>Rollen: <b>Nur lesen</b> sieht Tafel und Protokoll, ändert nichts. <b>Atemschutzüberwachung</b> führt die Überwachung. <b>Administrator</b> verwaltet zusätzlich die Konten.</p>
+      <p><b>Alarm:</b> Nur Konten mit Haken bei „Alarm“ sehen den Knopf „Alarm an alle“ und bekommen den Alarm auf ihrem Gerät. Alle anderen merken nichts davon, im Protokoll steht er aber.</p>
       <p>Lege ein Konto mit Namen an. Du bekommst einen Einladungscode, mit dem die Person beim ersten Mal ihr eigenes Passwort festlegt. Der Code gilt 7 Tage. Nur mit Netz zum Server.</p>
       <div class="ulist" id="uListe"></div>
       <div style="display:grid;gap:8px">
@@ -353,6 +369,26 @@ dialog h2 { font-size: 1.2rem; }
     <div class="err" id="ddErr" role="alert"></div>
     <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b pri" id="ddSave"></button></div>
   </form>
+</dialog>
+
+<dialog id="dlgAlarm" aria-labelledby="daTitle">
+  <form id="formAlarm" novalidate autocomplete="off">
+    <h2 id="daTitle">Alarm an alle Geräte</h2>
+    <p class="small" style="margin:0">Jedes Gerät, das diesen Einsatz offen hat, schlägt sofort laut Alarm, bis dort jemand „Gesehen“ tippt.</p>
+    <div class="agrund" id="aGruende"></div>
+    <input id="aText" type="text" aria-label="Was ist passiert?" placeholder="Was ist passiert? (optional ergänzen)">
+    <div class="err" id="aErr" role="alert"></div>
+    <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b red" id="aSend">Alarm auslösen</button></div>
+  </form>
+</dialog>
+
+<dialog id="alarmOv" class="alarmov" role="alertdialog" aria-labelledby="aoText">
+  <div class="in">
+    <p class="kopf">ALARM</p>
+    <p class="txt" id="aoText"></p>
+    <p class="wer" id="aoWer"></p>
+    <button class="b" id="aoOk">Gesehen</button>
+  </div>
 </dialog>
 
 <dialog id="dlgConfirm" aria-labelledby="dcTitle">
@@ -462,6 +498,39 @@ dialog h2 { font-size: 1.2rem; }
     for (var i = 0; i < MS.length; i++) if (!t.ms[i]) return { label: MS[i].label, in: plan * MS[i].f - el };
     return null;
   }
+
+  /* ---------- Alarm an alle Geräte ---------- */
+  var GRUENDE = ["Person verletzt", "Atemschutznotfall", "Alle Trupps zurück", "Gefahr: Einsturz oder Durchzündung"];
+  function alarmAktiv() { return E && E.alarmT && !E.alarmEnde ? E : null; }
+  // Nur Konten mit „Alarm“ bekommen ihn; ohne Konto (nur dieses Gerät) immer
+  function bekommtAlarm() { return !DB.meta.token || !!(DB.meta.user && DB.meta.user.alarm); }
+  function alarmOffen() { var a = alarmAktiv(); return a && bekommtAlarm() && DB.meta.alarmAck !== a.alarmT ? a : null; }
+  var lastSirene = 0;
+  function sirene() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+      var t0 = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sawtooth"; g.gain.value = .5;
+      o.frequency.setValueAtTime(650, t0); o.frequency.linearRampToValueAtTime(1500, t0 + .55); o.frequency.linearRampToValueAtTime(650, t0 + 1.1);
+      o.connect(g); g.connect(audio.destination); o.start(t0); o.stop(t0 + 1.1);
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([600, 200, 600]); } catch (e) {}
+  }
+  function alarmZeigen(now) {
+    var a = alarmOffen(), ov = $("alarmOv");
+    if (!a) { if (ov.open) ov.close(); return; }
+    if (!ov.open) {
+      $("aoText").textContent = a.alarmText || "Alarm";
+      $("aoWer").textContent = hm(a.alarmT) + " Uhr" + (a.alarmBy ? " · ausgelöst von " + a.alarmBy : "");
+      try { ov.showModal(); } catch (e) { ov.setAttribute("open", ""); } keepAwake(true);
+    }
+    if (now - lastSirene >= 1200) { lastSirene = now; sirene(); }
+  }
+  // Ton freischalten: Browser spielen erst nach einer Berührung Töne ab
+  document.addEventListener("pointerdown", function () {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {}
+  }, true);
 
   /* ---------- Auswertung: Fristen, Füllliste, Statistik ---------- */
   var FRISTEN = [["untBis", "Untersuchung"], ["uebBis", "Atemschutzübung"]];
@@ -644,6 +713,9 @@ dialog h2 { font-size: 1.2rem; }
     if (!$("viewAus").hidden) renderAus();
 
     var a = [];
+    var al = bekommtAlarm() ? alarmAktiv() : null;
+    if (al) a.push('<div class="alert alarm"><span>ALARM ' + hm(al.alarmT) + ": " + esc(al.alarmText || "Alarm") + (al.alarmBy ? " · " + esc(al.alarmBy) : "") + "</span>" + (darf() ? '<button class="link" data-al="ende">Alarm beenden</button>' : "") + "</div>");
+    $("btnAlarm").hidden = !!al || !darf() || !bekommtAlarm();
     if (alle.some(function (t) { return t.notfall && t.status === "laeuft"; })) a.push('<div class="alert">Notfall gemeldet. Rettungstrupp einsetzen.</div>');
     if (aktiv.length && E.rettung !== "bereit" && E.rettung !== "anfahrt") a.push('<div class="alert">Kein Rettungstrupp gemeldet.</div>');
     alle.forEach(function (t) {
@@ -684,6 +756,7 @@ dialog h2 { font-size: 1.2rem; }
     var now = Date.now(), sig = [], level = 0, drin = 0, next = null;
     $("uhr").textContent = hms(now);
     $("eDauer").textContent = E ? " · " + mmss(now - E.start) : "";
+    alarmZeigen(now);
     if (!E) return;
     trupps(E).forEach(function (t) {
       if (t.status !== "laeuft") return;
@@ -983,6 +1056,39 @@ dialog h2 { font-size: 1.2rem; }
       log("Einsatz", "Überwachung beendet"); put("einsatz", E.id, { closed: true, closedAt: Date.now() }); render(); show("tafel");
     });
   });
+  var aGrund = "";
+  $("btnAlarm").addEventListener("click", function () {
+    aGrund = ""; $("aText").value = ""; $("aErr").textContent = "";
+    $("aGruende").innerHTML = GRUENDE.map(function (g) { return '<button type="button" class="b" aria-pressed="false" data-g="' + esc(g) + '">' + esc(g) + "</button>"; }).join("");
+    $("dlgAlarm").showModal();
+  });
+  $("aGruende").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-g]"); if (!b) return;
+    aGrund = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.g;
+    $("aGruende").querySelectorAll("[data-g]").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.g === aGrund ? "true" : "false"); });
+    $("aErr").textContent = "";
+  });
+  $("formAlarm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var zus = $("aText").value.trim(), txt = aGrund && zus ? aGrund + ": " + zus : (aGrund || zus);
+    if (!txt) { $("aErr").textContent = "Grund antippen oder kurz eintragen."; return; }
+    if (!E) return;
+    var now = Date.now(), wer = DB.meta.user ? DB.meta.user.name : "";
+    put("einsatz", E.id, { alarmT: now, alarmText: txt, alarmBy: wer, alarmEnde: 0 });
+    DB.meta.alarmAck = now; persist(); // beim Auslösenden nicht schreien
+    log("ALARM", txt); $("dlgAlarm").close(); sync(); render();
+  });
+  $("alarmOv").addEventListener("cancel", function (e) { e.preventDefault(); }); // nur mit „Gesehen“ schließen
+  $("aoOk").addEventListener("click", function () {
+    var a = alarmOffen(); if (a) { DB.meta.alarmAck = a.alarmT; persist(); log("Alarm", "Gesehen"); }
+    if ($("alarmOv").open) $("alarmOv").close(); render();
+  });
+  $("alerts").addEventListener("click", function (e) {
+    if (!e.target.closest('[data-al="ende"]')) return;
+    confirmDlg("Alarm beenden?", "Der Alarm wird auf allen Geräten beendet.", "Beenden", function () {
+      if (!E) return; put("einsatz", E.id, { alarmEnde: Date.now() }); log("Alarm", "Beendet"); render();
+    });
+  });
   $("aEinsatz").addEventListener("change", function () { ausSel = this.value; renderAus(); });
   $("aJahr").addEventListener("change", renderAus);
   $("aFuell").addEventListener("change", function (e) {
@@ -1154,6 +1260,7 @@ dialog h2 { font-size: 1.2rem; }
       $("uListe").innerHTML = j.users.map(function (u) {
         var ich = DB.meta.user && u.id === DB.meta.user.id;
         var rs = ich ? ' <span class="small">· ' + esc(ROLLEN[u.role] || u.role) + "</span>" : ' <select data-u="role" aria-label="Rolle von ' + esc(u.name) + '" style="width:auto;min-height:36px">' + ["read", "user", "admin"].map(function (r) { return '<option value="' + r + '"' + (r === u.role ? " selected" : "") + ">" + ROLLEN[r] + "</option>"; }).join("") + "</select>";
+        rs += ' <label class="small" style="display:inline-flex;align-items:center;gap:6px;margin-left:8px"><input type="checkbox" data-u="alarm" style="width:20px;height:20px;min-height:0;margin:0"' + (u.alarm ? " checked" : "") + "> Alarm</label>";
         return '<div data-uid="' + u.id + '"><span><span>' + esc(u.name) + "</span>" + rs + (ich ? ' <span class="small">· du</span>' : "") + (u.pending ? ' <span class="small">· wartet auf Registrierung</span>' : "") + '</span>' + (ich ? "" : '<span style="display:flex;gap:14px"><button class="link" data-u="code">' + (u.pending ? "Neuer Code" : "Passwort zurücksetzen") + '</button><button class="link red" data-u="del">Löschen</button></span>') + "</div>";
       }).join("");
     }, function (e) { $("uListe").innerHTML = ""; $("uMsg").textContent = e.message; });
@@ -1183,6 +1290,12 @@ dialog h2 { font-size: 1.2rem; }
     }
   });
   $("uListe").addEventListener("change", function (e) {
+    var c = e.target.closest('input[data-u="alarm"]');
+    if (c) {
+      var cid = parseInt(c.closest("[data-uid]").dataset.uid, 10); $("uMsg").textContent = "";
+      api("users_alarm", { id: cid, alarm: c.checked }).then(function () { $("uMsg").textContent = "Alarm " + (c.checked ? "eingeschaltet" : "ausgeschaltet") + ". Gilt auf den Geräten ab dem nächsten Abgleich."; if (DB.meta.user && cid === DB.meta.user.id) sync(); }, function (er) { $("uMsg").textContent = er.message; ladeBenutzer(); });
+      return;
+    }
     var s = e.target.closest('select[data-u="role"]'); if (!s) return;
     var id = parseInt(s.closest("[data-uid]").dataset.uid, 10); $("uMsg").textContent = "";
     api("users_role", { id: id, role: s.value }).then(function () { $("uMsg").textContent = "Rolle geändert. Gilt auf den Geräten ab dem nächsten Abgleich."; ladeBenutzer(); }, function (er) { $("uMsg").textContent = er.message; ladeBenutzer(); });
@@ -1224,7 +1337,13 @@ dialog h2 { font-size: 1.2rem; }
   show("tafel");
   render();
   setInterval(tick, 1000);
-  setInterval(function () { if (!document.hidden) sync(); }, 10000);
+  // Während eines Einsatzes alle 3 s abgleichen, damit ein Alarm schnell ankommt, sonst alle 10 s
+  var syncZuletzt = 0;
+  setInterval(function () {
+    if (document.hidden) return;
+    var n = Date.now();
+    if (cur() || n - syncZuletzt >= 10000) { syncZuletzt = n; sync(); }
+  }, 3000);
   sync();
 })();
 </script>
