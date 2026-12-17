@@ -74,8 +74,6 @@ section > h2 { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-t
 .t { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: grid; gap: 10px; min-width: 0; }
 .t[data-lage="abfrage"] { background: var(--warn-bg); border-color: transparent; }
 .t[data-lage="kontakt"], .t[data-lage="ueber"], .t[data-lage="notfall"], .t[data-lage="rueckzug"] { background: var(--crit-bg); border-color: transparent; }
-.t[data-lage="rzbald"] { background: var(--warn-bg); border-color: transparent; }
-.t[data-lage="rzbald"] .st { color: var(--warn); }
 .t[data-lage="rueckzug"] .st { color: var(--crit); }
 .rz { font-size: .9rem; color: var(--muted); }
 .rz b { color: var(--fg); font-weight: 500; }
@@ -297,7 +295,7 @@ dialog h2 { font-size: 1.2rem; }
     <section><h2>Einsatzzeit</h2>
       <label class="field" style="max-width:200px"><span>Standard in Minuten</span><input id="sStd" type="number" inputmode="numeric" min="1" max="120"></label>
       <label class="field" style="max-width:200px"><span>Mindest-Rückzugsdruck in bar</span><input id="sRz" type="number" inputmode="numeric" min="0" max="300"></label>
-      <p class="small">Rückzugsdruck je Geräteträger: doppelter Verbrauch vom Start bis zum Einsatzort, mindestens dieser Wert. Mit der Meldung „Am Ziel“ wird er berechnet, sonst gilt der Mindestwert. Aus den Druckmeldungen schätzt die App, wann er erreicht ist, und warnt rechtzeitig. Werte an eure Dienstanweisung anpassen.</p>
+      <p class="small">Rückzugsdruck je Geräteträger: doppelter Verbrauch vom Start bis zum Einsatzort, mindestens dieser Wert. Mit der Meldung „Am Ziel“ wird er berechnet, sonst gilt der Mindestwert. Meldet jemand einen Druck auf oder unter seinem Rückzugsdruck, warnt die App. Werte an eure Dienstanweisung anpassen.</p>
     </section>
     <section><h2>Konto</h2>
       <div class="konto"><span id="kName"></span><button class="b" id="kAbmelden">Abmelden</button></div>
@@ -455,24 +453,14 @@ dialog h2 { font-size: 1.2rem; }
   function werteText(t, w) { return t.traeger.map(function (x, i) { return x.name + " " + w[i] + " bar"; }).join(", "); }
   function byId(id) { return trupps(E).filter(function (t) { return t.id === id; })[0]; }
 
-  /* Rückzug: Rückzugsdruck je Träger und Schätzung, wann er erreicht ist */
+  /* Rückzug: Rückzugsdruck je Träger, Warnung sobald eine Meldung ihn erreicht */
   function rzWerte(t) {
     var m = cfg().rzMin;
     return t.traeger.map(function (x, i) { return t.rzWerte && t.rzWerte[i] != null ? Math.max(t.rzWerte[i], m) : m; });
   }
   function rueckzug(t, now) {
-    var rz = rzWerte(t), lr = t.reports[t.reports.length - 1], w = letzteWerte(t), s = startWerte(t);
-    var erreicht = w.some(function (v, i) { return v <= rz[i]; });
-    var inMin = null;
-    if (lr && lr.t > t.start + 30000) {
-      var seitStart = (lr.t - t.start) / MIN, seitMeldung = (now - lr.t) / MIN;
-      w.forEach(function (v, i) {
-        var rate = (s[i] - v) / seitStart; if (!(rate > 0)) return;
-        var m = (v - rz[i]) / rate - seitMeldung;
-        if (inMin == null || m < inMin) inMin = m;
-      });
-    }
-    return { rz: rz, erreicht: erreicht, inMin: inMin };
+    var rz = rzWerte(t), w = letzteWerte(t);
+    return { rz: rz, erreicht: w.some(function (v, i) { return v <= rz[i]; }) };
   }
   function lage(t, now) {
     if (t.status !== "laeuft") return { k: t.status, rank: 9, text: "" };
@@ -481,8 +469,6 @@ dialog h2 { font-size: 1.2rem; }
     if (!t.rzAng) {
       var Z = rueckzug(t, now);
       if (Z.erreicht) return { k: "rueckzug", rank: 1, text: "Rückzug antreten" };
-      if (Z.inMin != null && Z.inMin <= 0) return { k: "rueckzug", rank: 1, text: "Rückzug fällig (geschätzt)" };
-      if (Z.inMin != null && Z.inMin <= 3 && el < plan) return { k: "rzbald", rank: 3, text: "Rückzug bald" };
     }
     if (el >= plan) return { k: "ueber", rank: 1, text: "Zeit abgelaufen" };
     if (t.noContact) return { k: "kontakt", rank: 2, text: "Kein Kontakt" };
@@ -607,11 +593,11 @@ dialog h2 { font-size: 1.2rem; }
     h += '<div class="track"><i data-f="bar"></i><u style="left:33.33%"></u><u style="left:66.66%"></u></div>';
     h += '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + w[i] + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
     var rz = rzWerte(t);
-    h += '<div class="rz">Rückzug bei ' + t.traeger.map(function (x, i) { return esc(x.name) + " <b>" + rz[i] + "</b>"; }).join(" · ") + ' bar' + (t.arrT ? "" : " (Mindestwert)") + '<span data-f="rzin"></span></div>';
+    h += '<div class="rz">Rückzug bei ' + t.traeger.map(function (x, i) { return esc(x.name) + " <b>" + rz[i] + "</b>"; }).join(" · ") + ' bar' + (t.arrT ? "" : " (Mindestwert)") + "</div>";
     h += '<div class="row">';
-    if (L.k === "rueckzug" || L.k === "rzbald") h += '<button class="b pri" data-a="rzang">Rückzug angetreten</button>';
+    if (L.k === "rueckzug") h += '<button class="b pri" data-a="rzang">Rückzug angetreten</button>';
     if (!t.arrT && !t.rzAng) h += '<button class="b" data-a="ziel">Am Ziel</button>';
-    h += '<button class="b' + (L.k === "abfrage" || L.k === "kontakt" || (L.k === "rueckzug" && !L.text.indexOf("Rückzug fällig")) ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b' + (L.k === "ueber" ? " pri" : "") + '" data-a="zurueck">Zurück</button><button class="b" data-a="funk">Funk</button></div>';
+    h += '<button class="b' + (L.k === "abfrage" || L.k === "kontakt" ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b' + (L.k === "ueber" ? " pri" : "") + '" data-a="zurueck">Zurück</button><button class="b" data-a="funk">Funk</button></div>';
     h += '<details class="more"><summary>Mehr</summary><div class="row">';
     if (L.k === "abfrage") h += '<button class="b" data-a="kontakt">Keine Antwort</button>';
     h += '<button class="b red" data-a="notfall">' + (t.notfall ? "Notfall beenden" : "Notfall") + "</button>";
@@ -737,8 +723,6 @@ dialog h2 { font-size: 1.2rem; }
       el.querySelector('[data-f="rest"]').textContent = (rem < 0 ? "+" : "") + mmss(rem);
       el.querySelector('[data-f="sub"]').textContent = (rem < 0 ? "über Zeit" : "von " + t.planMin + " min") + (nx && nx.in > 0 ? " · " + nx.label + " in " + mmss(nx.in) : "");
       el.querySelector('[data-f="bar"]').style.width = Math.min(100, used / plan * 100) + "%";
-      var rzEl = el.querySelector('[data-f="rzin"]');
-      if (rzEl) { var Z = t.rzAng ? null : rueckzug(t, now); rzEl.textContent = Z && Z.inMin != null && !Z.erreicht ? (Z.inMin > 0 ? " · erreicht in ca. " + Math.ceil(Z.inMin) + " min" : " · laut Schätzung erreicht") : ""; }
     });
     var s = sig.join("|");
     if (lastSig && s !== lastSig) { render(); return; }
