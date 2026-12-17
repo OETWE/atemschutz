@@ -19,8 +19,14 @@ header('Cache-Control: no-store');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
+// Version der Schnittstelle. Erhöhen, wenn neue Aktionen oder Felder dazukommen.
+// Die App vergleicht sie mit ihrer eigenen und passt sich an ältere Server an.
+// 1 = Konten, 2 = Rollen und Einladungscodes, 3 = Alarm-Freigabe je Konto
+const ASU_API = 3;
+
 function antwort(int $code, array $daten): void {
     http_response_code($code);
+    $daten['api'] = ASU_API;
     echo json_encode($daten, JSON_UNESCAPED_UNICODE);
     exit;
 }

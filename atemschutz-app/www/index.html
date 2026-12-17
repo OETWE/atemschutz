@@ -310,6 +310,7 @@ dialog h2 { font-size: 1.2rem; }
     <section><h2>Konto</h2>
       <div class="konto"><span id="kName"></span><button class="b" id="kAbmelden">Abmelden</button></div>
       <p id="sStatus"></p>
+      <p class="rolehint" id="sVersion" hidden></p>
       <div class="addrow" id="kPwBox"><input id="kPw" type="password" autocomplete="new-password" aria-label="Neues Passwort" placeholder="Neues Passwort (mind. 8 Zeichen)"><button class="b" id="kPwBtn">Ändern</button></div>
       <p id="kMsg" role="status"></p>
     </section>
@@ -502,8 +503,14 @@ dialog h2 { font-size: 1.2rem; }
   /* ---------- Alarm an alle Geräte ---------- */
   var GRUENDE = ["Person verletzt", "Atemschutznotfall", "Alle Trupps zurück", "Gefahr: Einsturz oder Durchzündung"];
   function alarmAktiv() { return E && E.alarmT && !E.alarmEnde ? E : null; }
-  // Nur Konten mit „Alarm“ bekommen ihn; ohne Konto (nur dieses Gerät) immer
-  function bekommtAlarm() { return !DB.meta.token || !!(DB.meta.user && DB.meta.user.alarm); }
+  // Nur Konten mit „Alarm“ bekommen ihn; ohne Konto (nur dieses Gerät) immer.
+  // Älterer Webserver ohne Alarm-Freigabe: alle Konten außer „Nur lesen“.
+  function bekommtAlarm() {
+    if (!DB.meta.token) return true;
+    var u = DB.meta.user || {};
+    if (serverAlt(3) || u.alarm === undefined) return u.role !== "read";
+    return !!u.alarm;
+  }
   function alarmOffen() { var a = alarmAktiv(); return a && bekommtAlarm() && DB.meta.alarmAck !== a.alarmT ? a : null; }
   var lastSirene = 0;
   function sirene() {
@@ -823,6 +830,7 @@ dialog h2 { font-size: 1.2rem; }
     else { s = "busy"; txt = "Noch nicht abgeglichen"; }
     b.dataset.s = s; b.textContent = txt;
     var st = { auth: "Die Anmeldung ist abgelaufen oder das Konto wurde gelöscht. Bitte ab- und wieder anmelden.", html: "Der Server liefert eine Webseite statt Daten. Manche Gratis-Hoster blockieren Apps, dann hilft nur ein anderer Webspace.", offline: "Kein Netz. Änderungen werden später übertragen." }[syncErr];
+    var vh = versionHinweis(); $("sVersion").hidden = !vh; $("sVersion").textContent = vh;
     $("sStatus").textContent = !DB.meta.token ? "Nicht angemeldet. Die Daten bleiben nur auf diesem Gerät." : st || (syncErr ? "Fehler: " + syncErr : (DB.meta.lastSync ? "Zuletzt abgeglichen um " + hms(DB.meta.lastSync) + "." : ""));
   }
   function sync() {
@@ -847,7 +855,7 @@ dialog h2 { font-size: 1.2rem; }
         .then(function (j) {
           if (first) { push.forEach(function (p) { if (p.x.dirty === p.v) delete p.x.dirty; }); first = false; }
           j.docs.forEach(function (r) { if (merge(r)) changed = true; });
-          DB.meta.seq = j.seq;
+          DB.meta.seq = j.seq; apiMerken(j);
           if (j.user && JSON.stringify(j.user) !== JSON.stringify(DB.meta.user)) { DB.meta.user = j.user; changed = true; }
           if (j.more) return round();
         });
@@ -1174,6 +1182,22 @@ dialog h2 { font-size: 1.2rem; }
   });
   $("sStd").addEventListener("change", function () { var v = parseInt(this.value, 10); if (v >= 1 && v <= 120) { put("config", "main", { stdZeit: v }); render(); } else this.value = cfg().stdZeit; });
   /* ---------- Konto ---------- */
+  /* ---------- Versionen von App und Webserver ---------- */
+  // Schnittstellen-Version, die diese App kennt (siehe ASU_API in api.php)
+  var API_APP = 3;
+  function apiMerken(j) {
+    var v = j && typeof j.api === "number" ? j.api : 1; // alte Server senden keine Version
+    if (DB.meta.api !== v) { DB.meta.api = v; persist(); }
+  }
+  function serverApi() { return DB.meta.api || 1; }
+  function serverAlt(min) { return !!DB.meta.token && serverApi() < (min || API_APP); }
+  function versionHinweis() {
+    if (!DB.meta.token) return "";
+    if (serverApi() < API_APP) return "Der Webserver hat eine ältere Version. Alles Wichtige funktioniert, aber neuere Funktionen fehlen (z. B. Alarm nur für ausgewählte Konten). Bitte api.php auf dem Webserver aktualisieren.";
+    if (serverApi() > API_APP) return "Der Webserver ist neuer als diese App. Alles Wichtige funktioniert, bitte die App bei Gelegenheit aktualisieren.";
+    return "";
+  }
+
   function api(action, data, url) {
     url = url || serverUrl();
     var body = { action: action }; for (var k in data) body[k] = data[k];
@@ -1181,6 +1205,8 @@ dialog h2 { font-size: 1.2rem; }
       .then(function (res) {
         return res.text().then(function (txt) {
           var j; try { j = JSON.parse(txt); } catch (e) { throw new Error(res.ok ? "Der Server liefert eine Webseite statt Daten." : "Serverfehler " + res.status); }
+          if (url === serverUrl() || !DB.meta.token) apiMerken(j);
+          if (!j.ok && j.error === "Unbekannte Aktion") throw new Error("Das kann der Webserver noch nicht. Bitte api.php auf dem Webserver aktualisieren.");
           if (!j.ok) throw new Error(j.error === "auth" ? "Bitte neu anmelden." : j.error === "login" ? "Name oder Passwort falsch." : j.error === "invite" ? "Dieses Konto ist noch nicht registriert. Tippe auf „Erstes Mal hier?“ und gib deinen Einladungscode ein." : j.error || "Fehler");
           return j;
         });
@@ -1260,7 +1286,7 @@ dialog h2 { font-size: 1.2rem; }
       $("uListe").innerHTML = j.users.map(function (u) {
         var ich = DB.meta.user && u.id === DB.meta.user.id;
         var rs = ich ? ' <span class="small">· ' + esc(ROLLEN[u.role] || u.role) + "</span>" : ' <select data-u="role" aria-label="Rolle von ' + esc(u.name) + '" style="width:auto;min-height:36px">' + ["read", "user", "admin"].map(function (r) { return '<option value="' + r + '"' + (r === u.role ? " selected" : "") + ">" + ROLLEN[r] + "</option>"; }).join("") + "</select>";
-        rs += ' <label class="small" style="display:inline-flex;align-items:center;gap:6px;margin-left:8px"><input type="checkbox" data-u="alarm" style="width:20px;height:20px;min-height:0;margin:0"' + (u.alarm ? " checked" : "") + "> Alarm</label>";
+        if (!serverAlt(3)) rs += ' <label class="small" style="display:inline-flex;align-items:center;gap:6px;margin-left:8px"><input type="checkbox" data-u="alarm" style="width:20px;height:20px;min-height:0;margin:0"' + (u.alarm ? " checked" : "") + "> Alarm</label>";
         return '<div data-uid="' + u.id + '"><span><span>' + esc(u.name) + "</span>" + rs + (ich ? ' <span class="small">· du</span>' : "") + (u.pending ? ' <span class="small">· wartet auf Registrierung</span>' : "") + '</span>' + (ich ? "" : '<span style="display:flex;gap:14px"><button class="link" data-u="code">' + (u.pending ? "Neuer Code" : "Passwort zurücksetzen") + '</button><button class="link red" data-u="del">Löschen</button></span>') + "</div>";
       }).join("");
     }, function (e) { $("uListe").innerHTML = ""; $("uMsg").textContent = e.message; });

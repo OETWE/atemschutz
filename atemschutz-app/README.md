@@ -108,3 +108,12 @@ Gespeichert werden Namen der Geräteträger, Drücke, Zeiten und Funksprüche. K
 npm run web        # webserver/ neu erzeugen und hochladen
 npx cap sync android   # danach APK neu bauen
 ```
+
+## Versionen von App und Webserver
+
+App und Webserver müssen nicht gleichzeitig aktualisiert werden.
+
+- Der Webserver meldet bei jeder Antwort seine Schnittstellen-Version (`ASU_API` in `api.php`), die App kennt ihre eigene (`API_APP` in `index.html`).
+- **Neue App, alter Webserver:** Einsätze, Abgleich und Konten funktionieren. Funktionen, die der Server noch nicht kennt, schaltet die App ab oder ersetzt sie, z. B. bekommen dann alle Konten außer „Nur lesen“ den Alarm. Unter Einstellungen > Konto steht ein Hinweis, `api.php` zu aktualisieren.
+- **Alte App, neuer Webserver:** funktioniert. Neue Felder ignoriert die alte App, und sie überschreibt sie beim Abgleich nicht.
+- Bei Änderungen an der Schnittstelle: nur Aktionen und Felder **hinzufügen**, nie bestehende umbenennen oder entfernen, und `ASU_API` sowie `API_APP` um eins erhöhen.
