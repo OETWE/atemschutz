@@ -21,8 +21,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204);
 
 // Version der Schnittstelle. Erhöhen, wenn neue Aktionen oder Felder dazukommen.
 // Die App vergleicht sie mit ihrer eigenen und passt sich an ältere Server an.
-// 1 = Konten, 2 = Rollen und Einladungscodes, 3 = Alarm-Freigabe je Konto
-const ASU_API = 3;
+// 1 = Konten, 2 = Rollen und Einladungscodes, 3 = Alarm-Freigabe je Konto,
+// 4 = alarm_status für den Alarm im Hintergrund
+const ASU_API = 4;
 
 function antwort(int $code, array $daten): void {
     http_response_code($code);
@@ -187,6 +188,21 @@ try {
             if ($id === $ich['id']) fehler(400, 'Die eigene Rolle kann nicht geändert werden.');
             $pdo->prepare('UPDATE asu_users SET role = ? WHERE id = ?')->execute([$pruefeRolle($req['role'] ?? ''), $id]);
             antwort(200, ['ok' => true]);
+
+        case 'alarm_status':
+            // Leichte Abfrage für den Hintergrunddienst der Android-App: gibt es einen offenen Alarm?
+            if (!$ich) fehler(401, 'auth');
+            $empfang = !empty($ich['alarm']);
+            $alarm = null;
+            if ($empfang) {
+                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz'") as $z) {
+                    $d = (json_decode($z['data'], true) ?: [])['d'] ?? [];
+                    if (!empty($d['del']) || !empty($d['closed']) || empty($d['alarmT']) || !empty($d['alarmEnde'])) continue;
+                    if ($alarm && $alarm['t'] >= (float)$d['alarmT']) continue;
+                    $alarm = ['t' => (float)$d['alarmT'], 'text' => (string)($d['alarmText'] ?? 'Alarm'), 'by' => (string)($d['alarmBy'] ?? ''), 'einsatz' => (string)($d['name'] ?? '')];
+                }
+            }
+            antwort(200, ['ok' => true, 'empfang' => $empfang, 'alarm' => $alarm]);
 
         case 'users_alarm':
             $nurAdmin();

@@ -327,6 +327,13 @@ dialog h2 { font-size: 1.2rem; }
       <div id="uCode" class="invite" hidden></div>
       <p id="uMsg" role="status"></p>
     </section>
+    <section id="bgBox" hidden><h2>Alarm bei gesperrtem Bildschirm</h2>
+      <p>Damit der „Alarm an alle“ auch losgeht, wenn die App geschlossen oder der Bildschirm gesperrt ist. Das Gerät fragt dafür alle 5 Sekunden den Webserver ab, ohne Google. Das braucht etwas mehr Akku, oben in der Leiste steht dann „Alarm-Bereitschaft“. Die Sirene läuft über den Wecker-Ton, also auch bei lautlos.</p>
+      <label class="chk"><input type="checkbox" id="bgAn"> Alarm-Bereitschaft auf diesem Gerät</label>
+      <div class="fl" id="bgRechte"></div>
+      <div class="row"><button class="b" id="bgTest">Probealarm</button></div>
+      <p class="small" id="bgMsg" role="status"></p>
+    </section>
     <section><h2>Datensicherung</h2>
       <p>Alle Einsätze, Protokolle, Geräteträger und Fristen als eine Datei. Damit lässt sich alles auf einem neuen Server oder Gerät wieder einspielen. Neuere Einträge werden dabei nie überschrieben.</p>
       <div class="row"><button class="b" id="bkSave">Sicherung herunterladen</button><label class="b filebtn" id="bkLoadLbl">Sicherung einspielen<input type="file" id="bkLoad" accept=".json,application/json" hidden></label></div>
@@ -532,12 +539,52 @@ dialog h2 { font-size: 1.2rem; }
       $("aoWer").textContent = hm(a.alarmT) + " Uhr" + (a.alarmBy ? " · ausgelöst von " + a.alarmBy : "");
       try { ov.showModal(); } catch (e) { ov.setAttribute("open", ""); } keepAwake(true);
     }
-    if (now - lastSirene >= 1200) { lastSirene = now; sirene(); }
+    if (now - lastSirene >= 1200 && !(bgStatus && bgStatus.running)) { lastSirene = now; sirene(); }
   }
   // Ton freischalten: Browser spielen erst nach einer Berührung Töne ab
   document.addEventListener("pointerdown", function () {
     try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {}
   }, true);
+
+  /* ---------- Alarm im Hintergrund (nur Android-App) ---------- */
+  var BG = CAP && window.capacitorExports ? window.capacitorExports.registerPlugin("AsuAlarm") : null;
+  var bgStatus = null, bgSchluessel = "";
+  function bgGewollt() { return !!(BG && DB.meta.bgAlarm && DB.meta.token && bekommtAlarm() && serverApi() >= 4); }
+  function bgAbgleichen() {
+    if (!BG) return;
+    var soll = bgGewollt(), key = soll ? serverUrl() + "|" + DB.meta.token : "aus";
+    if (key === bgSchluessel) return;
+    bgSchluessel = key;
+    (soll ? BG.start({ url: serverUrl(), token: DB.meta.token, interval: 5 }) : BG.stop())
+      .then(function (st) { bgStatus = st; bgZeigen(); }, function (e) { $("bgMsg").textContent = e && e.message ? e.message : "Hintergrunddienst nicht verfügbar."; });
+  }
+  function bgPruefen() {
+    if (!BG) return Promise.resolve();
+    return BG.status().then(function (st) {
+      bgStatus = st;
+      // Am Sperrbildschirm „Gesehen“ getippt: hier nicht nochmal alarmieren
+      if (st.ackT && E && E.alarmT === st.ackT && DB.meta.alarmAck !== st.ackT) { DB.meta.alarmAck = st.ackT; persist(); }
+      bgZeigen();
+    }, function () {});
+  }
+  function bgZeigen() {
+    $("bgBox").hidden = !BG;
+    if (!BG) return;
+    $("bgAn").checked = !!DB.meta.bgAlarm;
+    var st = bgStatus || {}, h = [];
+    if (DB.meta.bgAlarm) {
+      if (!DB.meta.token) h.push(["Nur mit Konto und Webserver möglich.", null]);
+      else if (serverApi() < 4) h.push(["Der Webserver ist zu alt dafür. Bitte api.php aktualisieren.", null]);
+      else if (!bekommtAlarm()) h.push(["Dieses Konto ist nicht für den Alarm freigeschaltet (Haken „Alarm“ bei den Benutzern).", null]);
+      h.push([st.running ? "Bereitschaft läuft." : "Bereitschaft läuft nicht.", null]);
+      h.push([st.notifications ? "Benachrichtigungen erlaubt." : "Benachrichtigungen sind nicht erlaubt.", st.notifications ? null : "noti"]);
+      h.push([st.fullScreen ? "Vollbild-Alarm erlaubt." : "Vollbild-Alarm über dem Sperrbildschirm ist nicht erlaubt.", st.fullScreen ? null : "voll"]);
+      h.push([st.battery ? "Akku-Optimierung ist aus." : "Akku-Optimierung ist an. Android kann die Bereitschaft dann beenden.", st.battery ? null : "akku"]);
+    }
+    $("bgRechte").innerHTML = h.map(function (x) {
+      return "<div><span class=\"w\">" + esc(x[0]) + "</span>" + (x[1] ? '<button class="link" data-bg="' + x[1] + '">Erlauben</button>' : "") + "</div>";
+    }).join("");
+  }
 
   /* ---------- Auswertung: Fristen, Füllliste, Statistik ---------- */
   var FRISTEN = [["untBis", "Untersuchung"], ["uebBis", "Atemschutzübung"]];
@@ -830,6 +877,7 @@ dialog h2 { font-size: 1.2rem; }
     else { s = "busy"; txt = "Noch nicht abgeglichen"; }
     b.dataset.s = s; b.textContent = txt;
     var st = { auth: "Die Anmeldung ist abgelaufen oder das Konto wurde gelöscht. Bitte ab- und wieder anmelden.", html: "Der Server liefert eine Webseite statt Daten. Manche Gratis-Hoster blockieren Apps, dann hilft nur ein anderer Webspace.", offline: "Kein Netz. Änderungen werden später übertragen." }[syncErr];
+    bgAbgleichen(); bgZeigen();
     var vh = versionHinweis(); $("sVersion").hidden = !vh; $("sVersion").textContent = vh;
     $("sStatus").textContent = !DB.meta.token ? "Nicht angemeldet. Die Daten bleiben nur auf diesem Gerät." : st || (syncErr ? "Fehler: " + syncErr : (DB.meta.lastSync ? "Zuletzt abgeglichen um " + hms(DB.meta.lastSync) + "." : ""));
   }
@@ -1064,6 +1112,21 @@ dialog h2 { font-size: 1.2rem; }
       log("Einsatz", "Überwachung beendet"); put("einsatz", E.id, { closed: true, closedAt: Date.now() }); render(); show("tafel");
     });
   });
+  $("bgAn").addEventListener("change", function () {
+    DB.meta.bgAlarm = this.checked; persist(); $("bgMsg").textContent = "";
+    if (this.checked && BG) BG.erlaubeBenachrichtigungen().catch(function () {});
+    bgAbgleichen(); setTimeout(bgPruefen, 1500);
+  });
+  $("bgRechte").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-bg]"); if (!b || !BG) return;
+    var f = { noti: "erlaubeBenachrichtigungen", voll: "erlaubeVollbild", akku: "erlaubeAkku" }[b.dataset.bg];
+    BG[f]().catch(function () {});
+  });
+  $("bgTest").addEventListener("click", function () {
+    if (!BG) return;
+    $("bgMsg").textContent = "Probealarm läuft. Mit „Gesehen“ beenden. Zum Testen am besten den Bildschirm sperren, bevor er losgeht: er startet in 10 Sekunden.";
+    setTimeout(function () { BG.test().catch(function (e) { $("bgMsg").textContent = e && e.message ? e.message : "Probealarm nicht möglich."; }); }, 10000);
+  });
   var aGrund = "";
   $("btnAlarm").addEventListener("click", function () {
     aGrund = ""; $("aText").value = ""; $("aErr").textContent = "";
@@ -1084,11 +1147,12 @@ dialog h2 { font-size: 1.2rem; }
     var now = Date.now(), wer = DB.meta.user ? DB.meta.user.name : "";
     put("einsatz", E.id, { alarmT: now, alarmText: txt, alarmBy: wer, alarmEnde: 0 });
     DB.meta.alarmAck = now; persist(); // beim Auslösenden nicht schreien
+    if (BG) BG.ack({ t: now }).catch(function () {});
     log("ALARM", txt); $("dlgAlarm").close(); sync(); render();
   });
   $("alarmOv").addEventListener("cancel", function (e) { e.preventDefault(); }); // nur mit „Gesehen“ schließen
   $("aoOk").addEventListener("click", function () {
-    var a = alarmOffen(); if (a) { DB.meta.alarmAck = a.alarmT; persist(); log("Alarm", "Gesehen"); }
+    var a = alarmOffen(); if (a) { DB.meta.alarmAck = a.alarmT; persist(); log("Alarm", "Gesehen"); if (BG) BG.ack({ t: a.alarmT }).catch(function () {}); }
     if ($("alarmOv").open) $("alarmOv").close(); render();
   });
   $("alerts").addEventListener("click", function (e) {
@@ -1184,7 +1248,7 @@ dialog h2 { font-size: 1.2rem; }
   /* ---------- Konto ---------- */
   /* ---------- Versionen von App und Webserver ---------- */
   // Schnittstellen-Version, die diese App kennt (siehe ASU_API in api.php)
-  var API_APP = 3;
+  var API_APP = 4;
   function apiMerken(j) {
     var v = j && typeof j.api === "number" ? j.api : 1; // alte Server senden keine Version
     if (DB.meta.api !== v) { DB.meta.api = v; persist(); }
@@ -1193,7 +1257,7 @@ dialog h2 { font-size: 1.2rem; }
   function serverAlt(min) { return !!DB.meta.token && serverApi() < (min || API_APP); }
   function versionHinweis() {
     if (!DB.meta.token) return "";
-    if (serverApi() < API_APP) return "Der Webserver hat eine ältere Version. Alles Wichtige funktioniert, aber neuere Funktionen fehlen (z. B. Alarm nur für ausgewählte Konten). Bitte api.php auf dem Webserver aktualisieren.";
+    if (serverApi() < API_APP) return "Der Webserver hat eine ältere Version. Alles Wichtige funktioniert, aber neuere Funktionen fehlen (z. B. Alarm nur für ausgewählte Konten oder Alarm bei gesperrtem Bildschirm). Bitte api.php auf dem Webserver aktualisieren.";
     if (serverApi() > API_APP) return "Der Webserver ist neuer als diese App. Alles Wichtige funktioniert, bitte die App bei Gelegenheit aktualisieren.";
     return "";
   }
@@ -1355,13 +1419,14 @@ dialog h2 { font-size: 1.2rem; }
   window.addEventListener("online", function () { syncErr = ""; sync(); });
   window.addEventListener("offline", function () { syncErr = "offline"; syncLabel(); });
   window.addEventListener("storage", function (e) { if (e.key === LS) { try { DB = JSON.parse(e.newValue); render(); } catch (x) {} } });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake = null; render(); sync(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake = null; bgPruefen().then(render); render(); sync(); } });
 
   var APP_VERSION = "__APP_VERSION__";
   $("appVersion").textContent = "Version " + (APP_VERSION.indexOf("__") === 0 ? "Entwicklung" : APP_VERSION);
   persist();
   show("tafel");
   render();
+  bgPruefen();
   setInterval(tick, 1000);
   // Während eines Einsatzes alle 3 s abgleichen, damit ein Alarm schnell ankommt, sonst alle 10 s
   var syncZuletzt = 0;
