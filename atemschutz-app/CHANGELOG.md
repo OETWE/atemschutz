@@ -8,7 +8,13 @@
 - Auf allen freigeschalteten Geräten blinkt der Bildschirm rot, mit Sirene und Vibration, bis dort „Gesehen“ getippt wird.
 - „Alarm beenden“ beendet den Alarm auf allen Geräten. Auslösen, Gesehen und Beenden stehen mit Uhrzeit und Namen im Protokoll.
 - Unter Einstellungen > Benutzer legt der Administrator mit dem Haken „Alarm“ fest, wer den Alarm bekommt und auslösen darf. Administratoren haben ihn automatisch.
-- Hinweis: Der Alarm kommt nur an, wenn die App offen ist und Netz hat.
+
+**Alarm bei gesperrtem Bildschirm (Android, ohne Google)**
+- Unter Einstellungen > „Alarm bei gesperrtem Bildschirm“ die Alarm-Bereitschaft einschalten.
+- Das Gerät fragt dann alle 5 Sekunden den eigenen Webserver ab, auch wenn die App geschlossen oder der Bildschirm gesperrt ist.
+- Bei einem Alarm: roter Vollbild-Alarm über dem Sperrbildschirm, Sirene über den Wecker-Ton (auch bei lautlos) und Vibration, bis „Gesehen“ getippt wird.
+- Startet nach dem Neustart des Geräts automatisch wieder. Mit „Probealarm“ lässt es sich testen.
+- Braucht etwas mehr Akku. Oben in der Leiste steht „Alarm-Bereitschaft“.
 
 **Schnellerer Abgleich**
 - Während eines Einsatzes gleicht die App alle 3 Sekunden ab statt alle 10.
