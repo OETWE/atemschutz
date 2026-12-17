@@ -29,6 +29,7 @@
 - Die App speichert jetzt in der Browser-Datenbank (IndexedDB) statt im localStorage. Damit ist nach einigen Jahren Einsätzen nicht mehr bei rund 5 MB Schluss. Vorhandene Daten werden beim ersten Start automatisch übernommen.
 - „Gesehen“ am Sperrbildschirm steht jetzt auch im Protokoll.
 - Anmeldung und Einsatzdaten landen nicht mehr in Android-Sicherungen.
+- Installer für Raspberry Pi und CasaOS: kein veralteter „Zugangscode“ mehr, der Selbsttest meldet bei Erfolg wieder 200.
 
 **Webserver:** `index.html` und `api.php` aktualisieren.
 

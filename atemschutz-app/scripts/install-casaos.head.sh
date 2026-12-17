@@ -3,7 +3,7 @@
 # Aufruf: sudo bash atemschutz-casaos.sh
 # Legt die App unter /DATA/AppData/atemschutz ab und startet sie als Docker-Container
 # (php:8.3-apache) auf einem freien Port ab 8090. CasaOS auf Port 80 bleibt unberührt.
-# Erneut ausführen = Update, Daten und Zugangscode bleiben.
+# Erneut ausführen = Update, die Daten bleiben.
 set -euo pipefail
 BASIS="${BASIS:-/DATA/AppData/atemschutz}"
 ZIEL="$BASIS/html"
@@ -19,11 +19,9 @@ cp -r "$TMP"/. "$ZIEL"/
 rm -rf "$TMP"
 
 if [ ! -f "$ZIEL/config.php" ]; then
-  CODE="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
-  printf "<?php\nreturn [\n    'zugangscode' => '%s',\n    'db' => 'sqlite',\n    'sqlite_pfad' => __DIR__ . '/data/atemschutz.sqlite',\n];\n" "$CODE" > "$ZIEL/config.php"
+  printf "<?php\nreturn [\n    'db' => 'sqlite',\n    'sqlite_pfad' => __DIR__ . '/data/atemschutz.sqlite',\n];\n" > "$ZIEL/config.php"
   NEU=1
 else
-  CODE="$(sed -n "s/.*'zugangscode' => '\(.*\)'.*/\1/p" "$ZIEL/config.php")"
   NEU=0
 fi
 chown -R root:root "$ZIEL"
@@ -43,17 +41,17 @@ docker pull -q php:8.3-apache >/dev/null
 docker run -d --name "$NAME" --restart unless-stopped -p "$PORT:80" \
   -v "$ZIEL:/var/www/html" php:8.3-apache >/dev/null
 sleep 3
-STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-ASU-Key: $CODE" -d '{"since":0,"push":[]}' "http://127.0.0.1:$PORT/api.php" || true)"
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Content-Type: application/json" -d '{"action":"status"}' "http://127.0.0.1:$PORT/api.php" || true)"
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "================ Fertig ================"
-[ "$NEU" = 1 ] && echo "Installiert." || echo "Aktualisiert (Daten und Zugangscode unverändert)."
+[ "$NEU" = 1 ] && echo "Installiert." || echo "Aktualisiert (Daten unverändert)."
 echo "Selbsttest Schnittstelle: HTTP $STATUS (200 = OK)"
 echo "Webversion:      http://${IP}:${PORT}/"
-echo "In der App unter Einstellungen > Server:"
+echo "In der App beim Anmelden als Adresse eintragen:"
 echo "  Adresse:       http://${IP}:${PORT}/api.php"
-echo "  Zugangscode:   ${CODE}"
+[ "$NEU" = 1 ] && echo "Zuerst die Webversion im Browser öffnen und den ersten Administrator anlegen."
 echo "========================================"
 exit 0
 __ARCHIV__
