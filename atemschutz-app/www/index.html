@@ -1431,15 +1431,7 @@ dialog h2 { font-size: 1.2rem; }
     render(); $("funkText").focus();
   });
   document.querySelectorAll("[data-close]").forEach(function (b) { b.addEventListener("click", function () { b.closest("dialog").close(); }); });
-  $("btnCopy").addEventListener("click", function () {
-    var txt = protokollText(logSel), msg = $("copyMsg");
-    function fallback() {
-      var ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
-      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
-      ta.remove(); msg.textContent = ok ? "Kopiert." : "Kopieren ist hier nicht möglich.";
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { msg.textContent = "Kopiert."; }, fallback); else fallback();
-  });
+  $("btnCopy").addEventListener("click", function () { kopieren(protokollText(logSel), $("copyMsg"), "Kopiert."); });
   window.addEventListener("online", function () { syncErr = ""; sync(); });
   window.addEventListener("offline", function () { syncErr = "offline"; syncLabel(); });
   // Zweiter Tab im selben Browser: dessen Stand übernehmen

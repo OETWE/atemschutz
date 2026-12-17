@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test Alarm-Abfrage (api.php)
-        run: php server/test_alarm_status.php
+      - name: Test Schnittstelle (api.php)
+        run: php server/test_api.php
       - uses: actions/setup-node@v4
         with:
           node-version: 20

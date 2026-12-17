@@ -30,6 +30,8 @@
 - „Gesehen“ am Sperrbildschirm steht jetzt auch im Protokoll.
 - Anmeldung und Einsatzdaten landen nicht mehr in Android-Sicherungen.
 - Installer für Raspberry Pi und CasaOS: kein veralteter „Zugangscode“ mehr, der Selbsttest meldet bei Erfolg wieder 200.
+- Nach 5 falschen Passwörtern (oder Einladungscodes) ist das Konto 10 Minuten gesperrt. Schon angemeldete Geräte arbeiten weiter. Ein neuer Einladungscode vom Administrator hebt die Sperre sofort auf.
+- Webserver stabiler, wenn viele Geräte gleichzeitig abgleichen: kein gelegentlicher „Datenbankfehler“ mehr bei SQLite, und weniger Arbeit pro Anfrage.
 
 **Webserver:** `index.html` und `api.php` aktualisieren.
 

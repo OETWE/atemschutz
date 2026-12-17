@@ -49,31 +49,42 @@ try {
     $mysql = ($config['db'] ?? 'sqlite') === 'mysql';
     if ($mysql) {
         $pdo = new PDO($config['mysql_dsn'], $config['mysql_user'], $config['mysql_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_docs (c VARCHAR(20) NOT NULL, i VARCHAR(100) NOT NULL, data MEDIUMTEXT NOT NULL, seq BIGINT NOT NULL, PRIMARY KEY (c, i), KEY seq_idx (seq)) DEFAULT CHARSET=utf8mb4');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_counter (id TINYINT PRIMARY KEY, v BIGINT NOT NULL)');
-        $pdo->exec('INSERT IGNORE INTO asu_counter (id, v) VALUES (1, 0)');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL, name_lc VARCHAR(60) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL, role VARCHAR(10) NOT NULL, created BIGINT NOT NULL) DEFAULT CHARSET=utf8mb4');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token CHAR(64) PRIMARY KEY, user_id INT NOT NULL, created BIGINT NOT NULL, last_used BIGINT NOT NULL) DEFAULT CHARSET=utf8mb4');
     } else {
         $pfad = $config['sqlite_pfad'] ?? (__DIR__ . '/data/atemschutz.sqlite');
         if (!is_dir(dirname($pfad))) mkdir(dirname($pfad), 0750, true);
         $pdo = new PDO('sqlite:' . $pfad, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $pdo->exec('PRAGMA busy_timeout = 5000');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_docs (c TEXT NOT NULL, i TEXT NOT NULL, data TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (c, i))');
-        $pdo->exec('CREATE INDEX IF NOT EXISTS seq_idx ON asu_docs (seq)');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_counter (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)');
-        $pdo->exec('INSERT OR IGNORE INTO asu_counter (id, v) VALUES (1, 0)');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_lc TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL)');
-        $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created INTEGER NOT NULL, last_used INTEGER NOT NULL)');
     }
 
-    // Spalten für Einladungen (ältere Datenbanken nachrüsten)
-    foreach (['invite_hash VARCHAR(255) NULL', 'invite_expires BIGINT NULL', 'alarm INTEGER NOT NULL DEFAULT 0'] as $spalte) {
-        try {
-            $pdo->exec('ALTER TABLE asu_users ADD COLUMN ' . $spalte);
-            // Neu nachgerüstet: Administratoren bekommen den Alarm von Anfang an
-            if (strpos($spalte, 'alarm ') === 0) $pdo->exec("UPDATE asu_users SET alarm = 1 WHERE role = 'admin'");
-        } catch (Throwable $e) { /* gibt es schon */ }
+    // Tabellen anlegen und nachrüsten, aber nur, wenn die neueste Spalte noch fehlt:
+    // sonst liefe das bei jeder Anfrage (im Einsatz mehrmals pro Sekunde je Gerät).
+    // Neue Spalten immer HINTEN an $spalten anhängen.
+    $spalten = ['invite_hash VARCHAR(255) NULL', 'invite_expires BIGINT NULL', 'alarm INTEGER NOT NULL DEFAULT 0',
+        'fails INTEGER NOT NULL DEFAULT 0', 'fail_t BIGINT NOT NULL DEFAULT 0'];
+    try {
+        $pdo->query('SELECT ' . strtok(end($spalten), ' ') . ' FROM asu_users LIMIT 0');
+    } catch (Throwable $e) {
+        if ($mysql) {
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_docs (c VARCHAR(20) NOT NULL, i VARCHAR(100) NOT NULL, data MEDIUMTEXT NOT NULL, seq BIGINT NOT NULL, PRIMARY KEY (c, i), KEY seq_idx (seq)) DEFAULT CHARSET=utf8mb4');
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_counter (id TINYINT PRIMARY KEY, v BIGINT NOT NULL)');
+            $pdo->exec('INSERT IGNORE INTO asu_counter (id, v) VALUES (1, 0)');
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL, name_lc VARCHAR(60) NOT NULL UNIQUE, pass VARCHAR(255) NOT NULL, role VARCHAR(10) NOT NULL, created BIGINT NOT NULL) DEFAULT CHARSET=utf8mb4');
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token CHAR(64) PRIMARY KEY, user_id INT NOT NULL, created BIGINT NOT NULL, last_used BIGINT NOT NULL) DEFAULT CHARSET=utf8mb4');
+        } else {
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_docs (c TEXT NOT NULL, i TEXT NOT NULL, data TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (c, i))');
+            $pdo->exec('CREATE INDEX IF NOT EXISTS seq_idx ON asu_docs (seq)');
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_counter (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)');
+            $pdo->exec('INSERT OR IGNORE INTO asu_counter (id, v) VALUES (1, 0)');
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_lc TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL)');
+            $pdo->exec('CREATE TABLE IF NOT EXISTS asu_tokens (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created INTEGER NOT NULL, last_used INTEGER NOT NULL)');
+        }
+        foreach ($spalten as $spalte) {
+            try {
+                $pdo->exec('ALTER TABLE asu_users ADD COLUMN ' . $spalte);
+                // Neu nachgerüstet: Administratoren bekommen den Alarm von Anfang an
+                if (strpos($spalte, 'alarm ') === 0) $pdo->exec("UPDATE asu_users SET alarm = 1 WHERE role = 'admin'");
+            } catch (Throwable $e) { /* gibt es schon */ }
+        }
     }
 
     $jetzt = time();
@@ -85,6 +96,9 @@ try {
         $st = $pdo->prepare('SELECT u.id, u.name, u.role, u.alarm FROM asu_tokens t JOIN asu_users u ON u.id = t.user_id WHERE t.token = ?');
         $st->execute([hash('sha256', $tokenRoh)]);
         $ich = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        // SQLite: offene Abfrage hält die Lese-Sperre; schreibt diese Anfrage danach, blockieren sich
+        // parallele Anfragen gegenseitig („database is locked“). Darum nach dem Lesen immer schließen.
+        $st->closeCursor();
         if ($ich) {
             $ich['id'] = (int)$ich['id'];
             $pdo->prepare('UPDATE asu_tokens SET last_used = ? WHERE token = ?')->execute([$jetzt, hash('sha256', $tokenRoh)]);
@@ -112,6 +126,15 @@ try {
         for ($k = 0; $k < 8; $k++) $c .= $z[random_int(0, strlen($z) - 1)];
         return substr($c, 0, 4) . '-' . substr($c, 4);
     };
+    // Fehlversuche: zuerst hochzählen (atomar, auch bei vielen parallelen Anfragen), dann erst
+    // Passwort oder Code prüfen. Mehr als 5 Versuche in 10 Minuten: gesperrt bis das Fenster abläuft.
+    // fails zuerst setzen: MySQL wertet SET von links nach rechts aus und sieht dabei schon neue Werte.
+    $versuch = function (int $id) use ($pdo, $jetzt): void {
+        $pdo->prepare('UPDATE asu_users SET fails = CASE WHEN fail_t < ? THEN 1 ELSE fails + 1 END, fail_t = CASE WHEN fail_t < ? THEN ? ELSE fail_t END WHERE id = ?')
+            ->execute([$jetzt - 600, $jetzt - 600, $jetzt, $id]);
+        $st = $pdo->prepare('SELECT fails FROM asu_users WHERE id = ?'); $st->execute([$id]);
+        if ((int)$st->fetchColumn() > 5) fehler(429, 'Zu viele Fehlversuche. Bitte in 10 Minuten noch einmal probieren.');
+    };
     $codeNorm = function ($c): string { return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)$c)); };
     $nurAdmin = function () use (&$ich) { if (!$ich) fehler(401, 'auth'); if ($ich['role'] !== 'admin') fehler(403, 'Nur für Administratoren.'); };
     // Rollen: read = nur lesen, user = Atemschutzüberwachung, admin = Administrator
@@ -134,20 +157,23 @@ try {
         case 'login':
             $st = $pdo->prepare('SELECT * FROM asu_users WHERE name_lc = ?');
             $st->execute([mb_strtolower(trim((string)($req['name'] ?? '')))]);
-            $u = $st->fetch(PDO::FETCH_ASSOC);
+            $u = $st->fetch(PDO::FETCH_ASSOC); $st->closeCursor();
             if ($u && $u['pass'] === '' && !empty($u['invite_hash'])) fehler(401, 'invite');
+            if ($u && $u['pass'] !== '') $versuch((int)$u['id']);
             if (!$u || $u['pass'] === '' || !password_verify((string)($req['password'] ?? ''), $u['pass'])) { usleep(800000); fehler(401, 'login'); }
+            $pdo->prepare('UPDATE asu_users SET fails = 0 WHERE id = ?')->execute([(int)$u['id']]);
             antwort(200, ['ok' => true, 'token' => $neuesToken((int)$u['id']), 'user' => $benutzer($u)]);
 
         case 'register':
             $st = $pdo->prepare('SELECT * FROM asu_users WHERE name_lc = ?');
             $st->execute([mb_strtolower(trim((string)($req['name'] ?? '')))]);
-            $u = $st->fetch(PDO::FETCH_ASSOC);
+            $u = $st->fetch(PDO::FETCH_ASSOC); $st->closeCursor();
             $code = $codeNorm($req['code'] ?? '');
+            if ($u && !empty($u['invite_hash'])) $versuch((int)$u['id']);
             if (!$u || empty($u['invite_hash']) || !password_verify($code, $u['invite_hash'])) { usleep(800000); fehler(401, 'Name oder Einladungscode falsch.'); }
             if ((int)$u['invite_expires'] < $jetzt) fehler(401, 'Der Einladungscode ist abgelaufen. Bitte beim Administrator einen neuen holen.');
             $pw = $pruefePw($req['password'] ?? '');
-            $pdo->prepare('UPDATE asu_users SET pass = ?, invite_hash = NULL, invite_expires = NULL WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), (int)$u['id']]);
+            $pdo->prepare('UPDATE asu_users SET pass = ?, invite_hash = NULL, invite_expires = NULL, fails = 0 WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), (int)$u['id']]);
             antwort(200, ['ok' => true, 'token' => $neuesToken((int)$u['id']), 'user' => $benutzer($u)]);
 
         case 'logout':
@@ -166,7 +192,8 @@ try {
             $name = $pruefeName($req['name'] ?? '');
             $rolle = $pruefeRolle($req['role'] ?? 'user');
             $st = $pdo->prepare('SELECT COUNT(*) FROM asu_users WHERE name_lc = ?'); $st->execute([mb_strtolower($name)]);
-            if ((int)$st->fetchColumn() > 0) fehler(409, 'Diesen Namen gibt es schon.');
+            $n = (int)$st->fetchColumn(); $st->closeCursor();
+            if ($n > 0) fehler(409, 'Diesen Namen gibt es schon.');
             $code = $neuerCode();
             $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, invite_hash, invite_expires) VALUES (?, ?, ?, ?, ?, ?, ?)')
                 ->execute([$name, mb_strtolower($name), '', $rolle, $jetzt, password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400]);
@@ -178,7 +205,7 @@ try {
             $id = (int)($req['id'] ?? 0);
             if ($id === $ich['id']) fehler(400, 'Das eigene Passwort bitte unter Konto ändern.');
             $code = $neuerCode();
-            $pdo->prepare("UPDATE asu_users SET pass = '', invite_hash = ?, invite_expires = ? WHERE id = ?")->execute([password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400, $id]);
+            $pdo->prepare("UPDATE asu_users SET pass = '', invite_hash = ?, invite_expires = ?, fails = 0 WHERE id = ?")->execute([password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400, $id]);
             $pdo->prepare('DELETE FROM asu_tokens WHERE user_id = ?')->execute([$id]);
             antwort(200, ['ok' => true, 'code' => $code]);
 
@@ -195,7 +222,7 @@ try {
             $empfang = !empty($ich['alarm']);
             $alarm = null;
             if ($empfang) {
-                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz'") as $z) {
+                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz' AND data LIKE '%\"alarmT\"%'") as $z) {
                     $d = (json_decode($z['data'], true) ?: [])['d'] ?? [];
                     if (!empty($d['del']) || !empty($d['closed']) || empty($d['alarmT']) || !empty($d['alarmEnde'])) continue;
                     if ($alarm && $alarm['t'] >= (float)$d['alarmT']) continue;
