@@ -563,7 +563,7 @@ dialog h2 { font-size: 1.2rem; }
     return BG.status().then(function (st) {
       bgStatus = st;
       // Am Sperrbildschirm „Gesehen“ getippt: hier nicht nochmal alarmieren
-      if (st.ackT && E && E.alarmT === st.ackT && DB.meta.alarmAck !== st.ackT) { DB.meta.alarmAck = st.ackT; persist(); }
+      if (st.ackT && E && E.alarmT === st.ackT && DB.meta.alarmAck !== st.ackT) { DB.meta.alarmAck = st.ackT; persist(); log("Alarm", "Gesehen (Sperrbildschirm)"); }
       bgZeigen();
     }, function () {});
   }

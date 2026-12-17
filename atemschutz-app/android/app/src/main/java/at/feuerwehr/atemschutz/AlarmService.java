@@ -93,14 +93,14 @@ public class AlarmService extends Service {
             long t = intent.getLongExtra("t", ringingT);
             quittieren(this, t);
             sireneAus();
-            if (!prefs(this).getBoolean("enabled", false)) { beenden(); return START_NOT_STICKY; }
+            if (!prefs(this).getBoolean("enabled", false)) { stopSelf(); return START_NOT_STICKY; }
             if (worker == null) starteAbfrage();
             return START_STICKY;
         }
         if (ACTION_TEST.equals(action)) {
             alarm(-1, "Probealarm", "Test auf diesem Gerät");
         }
-        if (!prefs(this).getBoolean("enabled", false) && !ACTION_TEST.equals(action)) { beenden(); return START_NOT_STICKY; }
+        if (!prefs(this).getBoolean("enabled", false) && !ACTION_TEST.equals(action)) { stopSelf(); return START_NOT_STICKY; }
         if (worker == null && prefs(this).getBoolean("enabled", false)) starteAbfrage();
         return START_STICKY;
     }
@@ -212,7 +212,6 @@ public class AlarmService extends Service {
             .setContentIntent(fullPi)
             .addAction(0, "Gesehen", ackPi)
             .build();
-        n.flags |= Notification.FLAG_INSISTENT;
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(ID_ALARM, n);
         sireneAn();
         try { startActivity(full); } catch (Exception e) { /* im Hintergrund nicht erlaubt: Vollbild-Meldung übernimmt */ }
@@ -264,17 +263,6 @@ public class AlarmService extends Service {
 
     static void quittieren(Context c, long t) {
         if (t > 0) prefs(c).edit().putLong("ackT", t).apply();
-    }
-
-    private void beenden() {
-        stop = true;
-        if (worker != null) worker.interrupt();
-        worker = null;
-        sireneAus();
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        running = false;
-        stopForeground(true);
-        stopSelf();
     }
 
     @Override

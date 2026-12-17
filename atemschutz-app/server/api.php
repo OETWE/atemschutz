@@ -199,7 +199,7 @@ try {
                     $d = (json_decode($z['data'], true) ?: [])['d'] ?? [];
                     if (!empty($d['del']) || !empty($d['closed']) || empty($d['alarmT']) || !empty($d['alarmEnde'])) continue;
                     if ($alarm && $alarm['t'] >= (float)$d['alarmT']) continue;
-                    $alarm = ['t' => (float)$d['alarmT'], 'text' => (string)($d['alarmText'] ?? 'Alarm'), 'by' => (string)($d['alarmBy'] ?? ''), 'einsatz' => (string)($d['name'] ?? '')];
+                    $alarm = ['t' => (float)$d['alarmT'], 'text' => (string)($d['alarmText'] ?? 'Alarm'), 'by' => (string)($d['alarmBy'] ?? '')];
                 }
             }
             antwort(200, ['ok' => true, 'empfang' => $empfang, 'alarm' => $alarm]);
