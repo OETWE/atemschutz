@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Test Abgleich (App)
+        run: node test/merge.test.js
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

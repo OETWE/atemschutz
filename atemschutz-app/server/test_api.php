@@ -76,6 +76,8 @@ pruefe(feld($s, 'person', 'p1', 'name') === 'X' && feld($s, 'kaputt', 'k1', 'a')
 
 $code = api(['action' => 'users_add', 'name' => 'Leser', 'role' => 'read'], $tok)['code'];
 $leser = api(['action' => 'register', 'name' => 'Leser', 'code' => $code, 'password' => 'geheim123'])['token'];
+pruefe(api(['action' => 'users_add', 'name' => 'leser', 'role' => 'read'], $tok)['_status'] === 409, 'Konten: doppelter Name (andere Schreibweise) gibt 409');
+pruefe(api(['action' => 'setup', 'name' => 'Zweiter', 'password' => 'geheim123'])['_status'] === 403, 'Einrichtung: zweiter Administrator wird abgelehnt');
 sync($leser, [dok('person', 'p1', ['status' => 'vom Leser'], 999)]);
 pruefe(feld(sync($tok), 'person', 'p1', 'status') === 'neu', 'Abgleich: Nur-Lesen-Konto ändert nichts');
 

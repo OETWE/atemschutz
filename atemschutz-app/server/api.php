@@ -149,8 +149,10 @@ try {
         case 'setup':
             if ($anzahlUser > 0) fehler(403, 'Es gibt schon Konten. Bitte anmelden.');
             $name = $pruefeName($req['name'] ?? ''); $pw = $pruefePw($req['password'] ?? '');
-            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, alarm) VALUES (?, ?, ?, ?, ?, 1)')
-                ->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), 'admin', $jetzt]);
+            // Prüfung und Anlage in einem Schritt: zwei gleichzeitige Einrichtungen legen nie zwei Administratoren an
+            $n = $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, alarm) SELECT ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM asu_users)');
+            $n->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), 'admin', $jetzt]);
+            if ($n->rowCount() === 0) fehler(403, 'Es gibt schon Konten. Bitte anmelden.');
             $id = (int)$pdo->lastInsertId();
             antwort(200, ['ok' => true, 'token' => $neuesToken($id), 'user' => ['id' => $id, 'name' => $name, 'role' => 'admin', 'alarm' => true]]);
 
@@ -160,7 +162,7 @@ try {
             $u = $st->fetch(PDO::FETCH_ASSOC); $st->closeCursor();
             if ($u && $u['pass'] === '' && !empty($u['invite_hash'])) fehler(401, 'invite');
             if ($u && $u['pass'] !== '') $versuch((int)$u['id']);
-            if (!$u || $u['pass'] === '' || !password_verify((string)($req['password'] ?? ''), $u['pass'])) { usleep(800000); fehler(401, 'login'); }
+            if (!$u || $u['pass'] === '' || !password_verify((string)($req['password'] ?? ''), $u['pass'])) { fehler(401, 'login'); }
             $pdo->prepare('UPDATE asu_users SET fails = 0 WHERE id = ?')->execute([(int)$u['id']]);
             antwort(200, ['ok' => true, 'token' => $neuesToken((int)$u['id']), 'user' => $benutzer($u)]);
 
@@ -170,7 +172,7 @@ try {
             $u = $st->fetch(PDO::FETCH_ASSOC); $st->closeCursor();
             $code = $codeNorm($req['code'] ?? '');
             if ($u && !empty($u['invite_hash'])) $versuch((int)$u['id']);
-            if (!$u || empty($u['invite_hash']) || !password_verify($code, $u['invite_hash'])) { usleep(800000); fehler(401, 'Name oder Einladungscode falsch.'); }
+            if (!$u || empty($u['invite_hash']) || !password_verify($code, $u['invite_hash'])) { fehler(401, 'Name oder Einladungscode falsch.'); }
             if ((int)$u['invite_expires'] < $jetzt) fehler(401, 'Der Einladungscode ist abgelaufen. Bitte beim Administrator einen neuen holen.');
             $pw = $pruefePw($req['password'] ?? '');
             $pdo->prepare('UPDATE asu_users SET pass = ?, invite_hash = NULL, invite_expires = NULL, fails = 0 WHERE id = ?')->execute([password_hash($pw, PASSWORD_DEFAULT), (int)$u['id']]);
@@ -195,8 +197,13 @@ try {
             $n = (int)$st->fetchColumn(); $st->closeCursor();
             if ($n > 0) fehler(409, 'Diesen Namen gibt es schon.');
             $code = $neuerCode();
-            $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, invite_hash, invite_expires) VALUES (?, ?, ?, ?, ?, ?, ?)')
-                ->execute([$name, mb_strtolower($name), '', $rolle, $jetzt, password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400]);
+            try {
+                $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, invite_hash, invite_expires) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$name, mb_strtolower($name), '', $rolle, $jetzt, password_hash($codeNorm($code), PASSWORD_DEFAULT), $jetzt + 7 * 86400]);
+            } catch (PDOException $e) {
+                if ($e->getCode() === '23000') fehler(409, 'Diesen Namen gibt es schon.'); // doppelter Name (UNIQUE)
+                throw $e;
+            }
             antwort(200, ['ok' => true, 'code' => $code]);
 
         case 'users_invite':
@@ -222,7 +229,7 @@ try {
             $empfang = !empty($ich['alarm']);
             $alarm = null;
             if ($empfang) {
-                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz' AND data LIKE '%\"alarmT\"%'") as $z) {
+                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz' AND data LIKE '%\"alarmT\"%' AND COALESCE(json_extract(data, '$.d.alarmEnde'), 0) = 0") as $z) {
                     $d = (json_decode($z['data'], true) ?: [])['d'] ?? [];
                     if (!empty($d['del']) || !empty($d['closed']) || empty($d['alarmT']) || !empty($d['alarmEnde'])) continue;
                     if ($alarm && $alarm['t'] >= (float)$d['alarmT']) continue;
