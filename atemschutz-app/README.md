@@ -117,3 +117,17 @@ App und Webserver müssen nicht gleichzeitig aktualisiert werden.
 - **Neue App, alter Webserver:** Einsätze, Abgleich und Konten funktionieren. Funktionen, die der Server noch nicht kennt, schaltet die App ab oder ersetzt sie, z. B. bekommen dann alle Konten außer „Nur lesen“ den Alarm. Unter Einstellungen > Konto steht ein Hinweis, `api.php` zu aktualisieren.
 - **Alte App, neuer Webserver:** funktioniert. Neue Felder ignoriert die alte App, und sie überschreibt sie beim Abgleich nicht.
 - Bei Änderungen an der Schnittstelle: nur Aktionen und Felder **hinzufügen**, nie bestehende umbenennen oder entfernen, und `ASU_API` sowie `API_APP` um eins erhöhen.
+
+## Webseite automatisch aktualisieren
+
+Bei jeder neuen Version (Actions > „Neue Version veröffentlichen“) lädt GitHub die Webseite per FTP auf den Webspace hoch, sobald diese Secrets eingetragen sind (Settings > Secrets and variables > Actions):
+
+| Secret | Inhalt |
+|---|---|
+| `FTP_SERVER` | FTP-Adresse des Hosters, z. B. `ftp.meinhoster.at` |
+| `FTP_USER` | FTP-Benutzername |
+| `FTP_PASSWORD` | FTP-Passwort |
+| `FTP_DIR` | Ordner der App auf dem Webspace, z. B. `/as` |
+| `FTP_PROTOKOLL` | optional: `sftp`, wenn der Hoster nur SFTP anbietet (sonst FTP, verschlüsselt wenn möglich) |
+
+`config.php` und der Ordner `data/` werden nie überschrieben oder gelöscht. Ohne Secrets wird nichts hochgeladen.

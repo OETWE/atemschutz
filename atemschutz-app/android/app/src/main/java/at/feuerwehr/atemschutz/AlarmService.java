@@ -225,14 +225,19 @@ public class AlarmService extends Service {
         } catch (Exception e) { /* z. B. bei „Nicht stören“ nicht erlaubt */ }
         if (player == null) {
             try {
-                Uri ton = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                if (ton == null) ton = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                // Eigener Sirenenton (res/raw/sirene.wav), sonst der Wecker-Ton des Geräts
+                Uri ton = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.sirene);
                 player = new MediaPlayer();
                 player.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
-                player.setDataSource(this, ton);
+                try { player.setDataSource(this, ton); }
+                catch (Exception e) {
+                    player.reset();
+                    player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    player.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
+                }
                 player.setLooping(true);
                 player.prepare();
                 player.start();

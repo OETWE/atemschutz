@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 mkdir -p webserver/data webserver/fonts
 cp www/index.html webserver/
 cp www/fonts/* webserver/fonts/
-cp www/capacitor.js www/manifest.json webserver/
+cp www/capacitor.js www/manifest.json www/sirene.wav webserver/
 mkdir -p webserver/icons && cp www/icons/* webserver/icons/
 cp server/api.php server/config.sample.php server/.htaccess webserver/
 cp server/data/.htaccess webserver/data/

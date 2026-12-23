@@ -1,5 +1,51 @@
 # Was ist neu
 
+## Nächste Version
+
+**Feedback beim Einsatzende**
+- Beim Beenden eines Einsatzes gibt es ein freies Feld für Feedback. Es steht mit Uhrzeit und Namen im Protokoll.
+
+**Mehrere Einsätze gleichzeitig**
+- Sind zwei Einsätze offen, steht das jetzt als rote Warnung auf der Tafel, mit „Anzeigen“ zum Umschalten. Das Gerät bleibt bei dem Einsatz, den es begonnen oder gewählt hat. Vorher verschwanden die Trupps des älteren Einsatzes von der Tafel.
+- Ein Alarm kommt auf allen Geräten an, egal welchen Einsatz sie gerade anzeigen.
+
+**Datensicherung und Abgleich**
+- Sicherung einspielen füllt jetzt auch einen neuen, leeren Server, wenn das Gerät die Daten schon hat.
+- Große Datenmengen werden in Paketen übertragen.
+- Wird ein Konto auf „Nur lesen“ gestellt, bleiben noch nicht übertragene Einträge als offen sichtbar.
+- Auswertung öffnet auch nach Jahren an Einsätzen schnell.
+
+
+**Sicherheit und Speicher**
+- Eingeschleuster Code in Trupp- oder Einsatzdaten wird nicht mehr ausgeführt, sondern nur als Text angezeigt.
+- Die App speichert jetzt in der Browser-Datenbank (IndexedDB) statt im localStorage. Damit ist nach einigen Jahren Einsätzen nicht mehr bei rund 5 MB Schluss. Vorhandene Daten werden beim ersten Start automatisch übernommen.
+- „Gesehen“ am Sperrbildschirm steht jetzt auch im Protokoll.
+- Anmeldung und Einsatzdaten landen nicht mehr in Android-Sicherungen.
+- Installer für Raspberry Pi und CasaOS: kein veralteter „Zugangscode“ mehr, der Selbsttest meldet bei Erfolg wieder 200.
+- Nach 5 falschen Passwörtern (oder Einladungscodes) ist das Konto 10 Minuten gesperrt. Schon angemeldete Geräte arbeiten weiter. Ein neuer Einladungscode vom Administrator hebt die Sperre sofort auf (setzt aber das Passwort zurück und meldet die Person auf allen Geräten ab).
+- Webserver stabiler, wenn viele Geräte gleichzeitig abgleichen: kein gelegentlicher „Datenbankfehler“ mehr bei SQLite, und weniger Arbeit pro Anfrage.
+
+## 1.2.0
+
+**Tafel**
+- Die Einsatzzeit zählt ab 0 hoch statt rückwärts. Bei 30 Minuten (einstellbar pro Trupp unter „Warnung nach Minuten“) ist ein roter Strich auf dem Balken.
+- Ab dann wird die Karte rot und oben steht „Trupp … ist schon 30 min drinnen“. Der Trupp bleibt trotzdem im Einsatz.
+- Großer roter Notfall-Knopf in der Mitte jeder Trupp-Karte.
+- Bei der Druckabfrage wird nur noch der niedrigste Druck im Trupp eingetragen.
+- „Zurück“ heißt jetzt „Innenangriff beendet“. Danach steht der Trupp in einer schmalen Zeile mit „Wieder entsenden“.
+- Rettungstrupp: Steht er auf „bereit“, lässt er sich mit Leuten und Druck anlegen und direkt einsetzen.
+
+- „Notfall beenden“ fragt den Restdruck ab und stellt den Trupp auf Reserve.
+- Beim Vorbereiten und Wieder-Entsenden lassen sich Geräteträger mit × entfernen und austauschen.
+
+**Funk**
+- Funk-Vorlagen als Knöpfe im Funk-Fenster und im Protokoll. Eigene Vorlagen unter Einstellungen > Funk-Vorlagen.
+
+**Sonstiges**
+- Eigener Sirenenton für den Alarm.
+- Die Server-Adresse bekommt `/api.php` automatisch ergänzt, wenn es fehlt.
+- Der Übungs-Haken beim Einsatz ist wieder normal groß, mit klarerem Text.
+
 ## 1.1.9
 
 **Alarm an alle**
@@ -16,19 +62,6 @@
 - Startet nach dem Neustart des Geräts automatisch wieder. Mit „Probealarm“ lässt es sich testen.
 - Braucht etwas mehr Akku. Oben in der Leiste steht „Alarm-Bereitschaft“.
 
-**Feedback beim Einsatzende**
-- Beim Beenden eines Einsatzes gibt es ein freies Feld für Feedback. Es steht mit Uhrzeit und Namen im Protokoll.
-
-**Mehrere Einsätze gleichzeitig**
-- Sind zwei Einsätze offen, steht das jetzt als rote Warnung auf der Tafel, mit „Anzeigen“ zum Umschalten. Das Gerät bleibt bei dem Einsatz, den es begonnen oder gewählt hat. Vorher verschwanden die Trupps des älteren Einsatzes von der Tafel.
-- Ein Alarm kommt auf allen Geräten an, egal welchen Einsatz sie gerade anzeigen.
-
-**Datensicherung und Abgleich**
-- Sicherung einspielen füllt jetzt auch einen neuen, leeren Server, wenn das Gerät die Daten schon hat.
-- Große Datenmengen werden in Paketen übertragen.
-- Wird ein Konto auf „Nur lesen“ gestellt, bleiben noch nicht übertragene Einträge als offen sichtbar.
-- Auswertung öffnet auch nach Jahren an Einsätzen schnell.
-
 **Schnellerer Abgleich**
 - Während eines Einsatzes gleicht die App alle 3 Sekunden ab statt alle 10.
 
@@ -36,15 +69,6 @@
 - Der Webserver meldet seine Version, die App passt sich an.
 - Neue App mit älterem Webserver funktioniert. Unter Einstellungen > Konto erscheint ein Hinweis, `api.php` zu aktualisieren.
 - Ältere App mit neuem Webserver funktioniert ebenfalls.
-
-**Sicherheit und Speicher**
-- Eingeschleuster Code in Trupp- oder Einsatzdaten wird nicht mehr ausgeführt, sondern nur als Text angezeigt.
-- Die App speichert jetzt in der Browser-Datenbank (IndexedDB) statt im localStorage. Damit ist nach einigen Jahren Einsätzen nicht mehr bei rund 5 MB Schluss. Vorhandene Daten werden beim ersten Start automatisch übernommen.
-- „Gesehen“ am Sperrbildschirm steht jetzt auch im Protokoll.
-- Anmeldung und Einsatzdaten landen nicht mehr in Android-Sicherungen.
-- Installer für Raspberry Pi und CasaOS: kein veralteter „Zugangscode“ mehr, der Selbsttest meldet bei Erfolg wieder 200.
-- Nach 5 falschen Passwörtern (oder Einladungscodes) ist das Konto 10 Minuten gesperrt. Schon angemeldete Geräte arbeiten weiter. Ein neuer Einladungscode vom Administrator hebt die Sperre sofort auf (setzt aber das Passwort zurück und meldet die Person auf allen Geräten ab).
-- Webserver stabiler, wenn viele Geräte gleichzeitig abgleichen: kein gelegentlicher „Datenbankfehler“ mehr bei SQLite, und weniger Arbeit pro Anfrage.
 
 **Webserver:** `index.html` und `api.php` aktualisieren.
 

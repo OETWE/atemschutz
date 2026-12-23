@@ -102,6 +102,15 @@ section > h2 { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-t
 .track { position: relative; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .track i { position: absolute; inset: 0 auto 0 0; background: var(--fg); }
 .track u { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bg); }
+.track { height: 6px; overflow: visible; }
+.track u.rot { width: 3px; top: -4px; bottom: -4px; background: var(--crit); }
+.nf { display: flex; justify-content: center; }
+.b.notf { background: var(--crit); border-color: var(--crit); color: #fff; font-weight: 600; min-height: 52px; padding: 0 36px; letter-spacing: .03em; }
+.t[data-lage="notfall"] .b.notf { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.vorl { display: flex; flex-wrap: wrap; gap: 6px; }
+.vorl .b { min-height: 36px; padding: 0 12px; font-size: .9rem; }
+.rtbox { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; }
+.done .row { flex: 1 1 100%; }
 .ppl { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .ppl span { overflow-wrap: anywhere; }
 .ppl b { font-weight: 600; }
@@ -141,7 +150,8 @@ details.more .row { margin-top: 4px; }
 .funkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .funk select { width: auto; max-width: 100%; }
 .set { display: grid; gap: 28px; }
-.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.chk { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.chk small { display: block; color: var(--muted); font-size: .85rem; }
 .chk input[type], .fl input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; accent-color: var(--fg); }
 .fl { display: grid; }
 .fl > label, .fl > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -159,6 +169,7 @@ table.stat thead th { border-top: 0; font-weight: 500; color: var(--muted); font
 table.stat tfoot td { font-weight: 600; }
 .filebtn { display: inline-flex; align-items: center; cursor: pointer; }
 .uebtag { display: inline-block; font-size: .75rem; font-weight: 600; letter-spacing: .04em; padding: 1px 6px; border: 1px solid currentColor; border-radius: 3px; margin-right: 8px; vertical-align: 2px; }
+.ro .vorl, .ro #rtBox button, .ro #sVorl { display: none !important; }
 .ro .fl input, .ro #bkLoadLbl, .ro #startUebungLbl, .ro #sUebungLbl { pointer-events: none; }
 .ro #bkLoadLbl { display: none !important; }
 .set p { margin: 0; color: var(--muted); max-width: 60ch; }
@@ -179,7 +190,8 @@ dialog { border: 0; border-radius: 8px; padding: 0; background: var(--bg); color
 dialog::backdrop { background: rgba(0, 0, 0, .5); }
 dialog form, dialog .dbody { display: grid; gap: 16px; padding: 20px; }
 dialog h2 { font-size: 1.2rem; }
-.tr { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; }
+.tr { display: grid; grid-template-columns: minmax(0, 1fr) 92px 44px; gap: 8px; }
+.tr .tweg { min-height: 48px; padding: 0; font-size: 1.3rem; line-height: 1; }
 .tr .tneu { grid-column: 1 / -1; }
 .pf { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; align-items: center; }
 .pf label { overflow-wrap: anywhere; }
@@ -239,7 +251,7 @@ dialog h2 { font-size: 1.2rem; }
     <div id="startBox" class="start" hidden>
       <section><h2>Kein laufender Einsatz</h2>
         <label class="field"><span>Bezeichnung und Ort</span><input id="startName" type="text" autocomplete="off" placeholder="z. B. Zimmerbrand, Hauptstraße 4"></label>
-        <label class="chk" id="startUebungLbl"><input type="checkbox" id="startUebung"> Übung (wird in der Statistik getrennt gezählt)</label>
+        <label class="chk" id="startUebungLbl"><input type="checkbox" id="startUebung"><span>Das ist eine Übung<small>Wird in der Statistik getrennt von Einsätzen gezählt.</small></span></label>
         <div><button class="b pri" id="btnStart">Einsatz beginnen</button></div>
       </section>
       <p class="rolehint" id="fristHint" hidden></p>
@@ -257,9 +269,10 @@ dialog h2 { font-size: 1.2rem; }
           <button class="b red" id="btnAlarm">Alarm an alle</button>
         </div>
       </div>
+      <div class="rtbox" id="rtBox" hidden></div>
       <section><h2>Im Einsatz</h2><div class="list" id="aktiv"></div></section>
       <section><h2>Als Nächstes</h2><div class="list" id="naechste"></div></section>
-      <section id="doneBlock" hidden><h2>Zurück</h2><div class="done" id="doneList"></div></section>
+      <section id="doneBlock" hidden><h2>Innenangriff beendet und Reserve</h2><div class="done" id="doneList"></div></section>
     </div>
   </div>
 
@@ -268,6 +281,7 @@ dialog h2 { font-size: 1.2rem; }
     <form class="funk" id="funkForm" novalidate autocomplete="off">
       <div class="funkhead"><span class="lbl">Funkspruch</span><time id="funkZeit" class="wait">Zeit wird beim Tippen gesetzt</time></div>
       <select id="funkVon" aria-label="Von wem"></select>
+      <div class="vorl" data-vorl="funkText"></div>
       <div class="funkrow"><input id="funkText" type="text" aria-label="Funkspruch" placeholder="Was wurde gefunkt?" enterkeyhint="send"><button class="b pri">Eintragen</button></div>
     </form>
     <div class="row"><button class="b" id="btnCopy">Kopieren</button></div>
@@ -297,7 +311,7 @@ dialog h2 { font-size: 1.2rem; }
   <div id="viewSet" hidden class="set">
     <section id="setEinsatz"><h2>Einsatz</h2>
       <label class="field"><span>Bezeichnung und Ort</span><input id="sEinsatz" type="text" autocomplete="off"></label>
-      <label class="chk" id="sUebungLbl"><input type="checkbox" id="sUebung"> Übung</label>
+      <label class="chk" id="sUebungLbl"><input type="checkbox" id="sUebung"><span>Das ist eine Übung<small>Wird in der Statistik getrennt von Einsätzen gezählt.</small></span></label>
       <div><button class="b red" id="btnEnde">Einsatz beenden</button></div>
     </section>
     <section><h2>Geräteträger</h2>
@@ -328,6 +342,11 @@ dialog h2 { font-size: 1.2rem; }
       <div id="uCode" class="invite" hidden></div>
       <p id="uMsg" role="status"></p>
     </section>
+    <section><h2>Funk-Vorlagen</h2>
+      <p>Erscheinen beim Funk als Knöpfe. Antippen setzt den Text ein, ergänzen geht danach. Eine Vorlage pro Zeile.</p>
+      <textarea id="sVorl" rows="7" aria-label="Funk-Vorlagen, eine pro Zeile" style="width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--field);color:inherit"></textarea>
+      <p class="small" id="sVorlMsg" role="status"></p>
+    </section>
     <section id="bgBox" hidden><h2>Alarm bei gesperrtem Bildschirm</h2>
       <p>Damit der „Alarm an alle“ auch losgeht, wenn die App geschlossen oder der Bildschirm gesperrt ist. Das Gerät fragt dafür alle 5 Sekunden den Webserver ab, ohne Google. Das braucht etwas mehr Akku, oben in der Leiste steht dann „Alarm-Bereitschaft“. Die Sirene läuft über den Wecker-Ton, also auch bei lautlos.</p>
       <label class="chk"><input type="checkbox" id="bgAn"> Alarm-Bereitschaft auf diesem Gerät</label>
@@ -355,7 +374,7 @@ dialog h2 { font-size: 1.2rem; }
       <div id="dTraeger" style="display:grid;gap:8px"></div>
       <div><button type="button" class="link" id="dAddT">+ Weiterer Geräteträger</button></div>
     </div>
-    <label class="field"><span>Einsatzzeit in Minuten</span><input id="dPlan" type="number" inputmode="numeric" min="1" max="120"></label>
+    <label class="field"><span>Warnung nach Minuten</span><input id="dPlan" type="number" inputmode="numeric" min="1" max="120"></label>
     <label class="field"><span>Auftrag</span><input id="dZiel" type="text" autocomplete="off"></label>
     <div class="err" id="dErr" role="alert"></div>
     <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b pri">Speichern</button></div>
@@ -365,6 +384,7 @@ dialog h2 { font-size: 1.2rem; }
 <dialog id="dlgFunk" aria-labelledby="dfTitle">
   <form id="formFunk" novalidate autocomplete="off">
     <div class="funkhead"><h2 id="dfTitle"></h2><time id="dfZeit"></time></div>
+    <div class="vorl" data-vorl="dfText"></div>
     <div class="funkrow"><input id="dfText" type="text" aria-label="Funkspruch" placeholder="Was wurde gefunkt?" enterkeyhint="send"><button class="b pri">Eintragen</button></div>
     <div class="log" id="dfLog" style="max-height:40vh;overflow:auto"></div>
     <div class="dacts"><button type="button" class="b" data-close>Schließen</button></div>
@@ -415,6 +435,7 @@ dialog h2 { font-size: 1.2rem; }
   "use strict";
   var LS = "asu-v2", MIN = 60000;
   var MS = [{ f: 1 / 3, label: "1/3" }, { f: 2 / 3, label: "2/3" }];
+  var VORLAGEN = ["Am Einsatzort angekommen", "Ziel erreicht", "Person gefunden", "Brand aus", "Lage unverändert", "Rückzug angetreten"];
   var $ = function (id) { return document.getElementById(id); };
   var CAP = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
   var soundOn = false, audio = null, lastBeep = 0, lastSig = "", wake = null, E = null, logSel = "";
@@ -490,7 +511,7 @@ dialog h2 { font-size: 1.2rem; }
   function offene() { return all("einsatz").filter(function (e) { return !e.closed; }).sort(function (a, b) { return b.start - a.start; }); }
   // Auf diesem Gerät begonnener oder gewählter Einsatz, solange er offen ist, sonst der neueste
   function cur() { var o = offene(); return o.filter(function (e) { return e.id === DB.meta.einsatz; })[0] || o[0] || null; }
-  function cfg() { var c = get("config", "main") || {}; return { stdZeit: c.stdZeit || 30 }; }
+  function cfg() { var c = get("config", "main") || {}; return { stdZeit: c.stdZeit || 30, vorlagen: c.funkVorlagen || VORLAGEN }; }
   var STATUS = { ok: "Einsatzbereit", verletzt: "Verletzt", untersuchung: "Untersuchung fehlt" };
   function heute() { var d = new Date(); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); }
   function personDoc(n) { return get("person", String(n).toLowerCase()) || {}; }
@@ -524,7 +545,7 @@ dialog h2 { font-size: 1.2rem; }
     if (t.status !== "laeuft") return { k: t.status, rank: 9, text: "" };
     var el = now - t.start, plan = t.planMin * MIN;
     if (t.notfall) return { k: "notfall", rank: 0, text: "Notfall" };
-    if (el >= plan) return { k: "ueber", rank: 1, text: "Zeit abgelaufen" };
+    if (el >= plan) return { k: "ueber", rank: 1, text: "Schon " + t.planMin + " min drinnen" };
     if (t.noContact) return { k: "kontakt", rank: 2, text: "Kein Kontakt" };
     for (var i = 0; i < MS.length; i++) if (!t.ms[i] && el >= plan * MS[i].f) return { k: "abfrage", rank: 3, text: "Druck " + MS[i].label + " abfragen", ms: i };
     return { k: "ok", rank: 4, text: "Im Einsatz" };
@@ -549,20 +570,38 @@ dialog h2 { font-size: 1.2rem; }
   }
   function alarmOffen() { var a = alarmAktiv(); return a && bekommtAlarm() && DB.meta.alarmAck !== a.alarmT ? a : null; }
   var lastSirene = 0;
+  // Sirenenton (sirene.wav, nahtlose Schleife) läuft, bis der Alarm gesehen oder beendet ist
+  var sirBuf = null, sirQuelle = null;
+  function sireneLaden() {
+    if (sirBuf || !audio || sireneLaden.laeuft) return;
+    sireneLaden.laeuft = true;
+    fetch("sirene.wav").then(function (r) { return r.arrayBuffer(); })
+      .then(function (b) { return new Promise(function (ok, nein) { audio.decodeAudioData(b, ok, nein); }); })
+      .then(function (x) { sirBuf = x; }, function () { sireneLaden.laeuft = false; });
+  }
+  function sireneStop() { if (sirQuelle) { try { sirQuelle.stop(); } catch (e) {} sirQuelle = null; } }
   function sirene() {
+    try { if (navigator.vibrate) navigator.vibrate([600, 200, 600]); } catch (e) {}
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === "suspended") audio.resume();
+      if (sirQuelle) return;
+      if (sirBuf) {
+        var q = audio.createBufferSource(), gn = audio.createGain();
+        q.buffer = sirBuf; q.loop = true; gn.gain.value = .9;
+        q.connect(gn); gn.connect(audio.destination); q.start(); sirQuelle = q;
+        return;
+      }
+      sireneLaden(); // bis die Datei geladen ist: kurzer Ersatzton
       var t0 = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
       o.type = "sawtooth"; g.gain.value = .5;
       o.frequency.setValueAtTime(650, t0); o.frequency.linearRampToValueAtTime(1500, t0 + .55); o.frequency.linearRampToValueAtTime(650, t0 + 1.1);
       o.connect(g); g.connect(audio.destination); o.start(t0); o.stop(t0 + 1.1);
     } catch (e) {}
-    try { if (navigator.vibrate) navigator.vibrate([600, 200, 600]); } catch (e) {}
   }
   function alarmZeigen(now) {
     var a = alarmOffen(), ov = $("alarmOv");
-    if (!a) { if (ov.open) ov.close(); return; }
+    if (!a) { sireneStop(); if (ov.open) ov.close(); return; }
     if (!ov.open) {
       $("aoText").textContent = a.alarmText || "Alarm";
       $("aoWer").textContent = hm(a.alarmT) + " Uhr" + (a.alarmBy ? " · ausgelöst von " + a.alarmBy : "");
@@ -572,7 +611,7 @@ dialog h2 { font-size: 1.2rem; }
   }
   // Ton freischalten: Browser spielen erst nach einer Berührung Töne ab
   document.addEventListener("pointerdown", function () {
-    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {}
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); sireneLaden(); } catch (e) {}
   }, true);
 
   /* ---------- Alarm im Hintergrund (nur Android-App) ---------- */
@@ -726,12 +765,15 @@ dialog h2 { font-size: 1.2rem; }
     h += '<div class="th"><h3>' + esc(t.name) + '</h3><span class="st">' + esc(L.text) + "</span></div>";
     if (t.ziel) h += '<div class="ziel">' + esc(t.ziel) + "</div>";
     h += '<div class="time"><span class="big" data-f="rest"></span><span class="sub" data-f="sub"></span></div>';
-    h += '<div class="track"><i data-f="bar"></i><u style="left:33.33%"></u><u style="left:66.66%"></u></div>';
-    h += '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + esc(w[i]) + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
-    h += '<div class="row"><button class="b' + (L.k === "abfrage" || L.k === "kontakt" ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b' + (L.k === "ueber" ? " pri" : "") + '" data-a="zurueck">Zurück</button><button class="b" data-a="funk">Funk</button></div>';
+    // Balken bis 1,5 × Warnzeit, roter Strich bei der Warnzeit
+    h += '<div class="track"><i data-f="bar"></i><u style="left:' + (100 / 3 / 1.5) + '%"></u><u style="left:' + (200 / 3 / 1.5) + '%"></u><u class="rot" style="left:' + (100 / 1.5) + '%" title="' + esc(t.planMin) + ' min"></u></div>';
+    h += '<div class="nf"><button class="b notf" data-a="notfall">' + (t.notfall ? "Notfall beenden" : "NOTFALL") + "</button></div>";
+    h += lr && lr.niedrig != null
+      ? '<div class="ppl">' + t.traeger.map(function (x) { return "<span>" + esc(x.name) + "</span>"; }).join("") + '<span>niedrigster <b>' + esc(lr.niedrig) + '</b></span><span class="small">bar · ' + esc(lr.label) + " " + hm(lr.t) + "</span></div>"
+      : '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + esc(w[i]) + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
+    h += '<div class="row"><button class="b' + (L.k === "abfrage" || L.k === "kontakt" ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b" data-a="zurueck">Innenangriff beendet</button><button class="b" data-a="funk">Funk</button></div>';
     h += '<details class="more"><summary>Mehr</summary><div class="row">';
     if (L.k === "abfrage") h += '<button class="b" data-a="kontakt">Keine Antwort</button>';
-    h += '<button class="b red" data-a="notfall">' + (t.notfall ? "Notfall beenden" : "Notfall") + "</button>";
     h += '<button class="b" data-a="plus">Start −1 min</button><button class="b" data-a="minus">Start +1 min</button></div></details>';
     return h + "</article>";
   }
@@ -757,7 +799,14 @@ dialog h2 { font-size: 1.2rem; }
     });
     $("aktiv").innerHTML = aktiv.length ? aktiv.map(function (t) { return aktivCard(t, now); }).join("") : '<p class="empty">Kein Trupp im Einsatz.</p>';
 
-    var q = alle.filter(function (t) { return t.status === "bereit"; }), h = "";
+    var rtT = alle.filter(function (t) { return t.rt && t.status === "bereit"; })[0];
+    var rtZeigen = E && E.rettung === "bereit";
+    $("rtBox").hidden = !rtZeigen;
+    if (rtZeigen) $("rtBox").innerHTML = rtT
+      ? '<div class="th" data-id="' + esc(rtT.id) + '"><h3>' + esc(rtT.name) + '</h3><span class="small">bereit</span></div><div class="ppl">' + rtT.traeger.map(function (x) { return "<span>" + esc(x.name) + " <b>" + esc(x.druck) + "</b></span>"; }).join("") + '<span class="small">bar</span></div>' +
+        '<div class="row" data-id="' + esc(rtT.id) + '"><button class="b red" data-a="start">Rettungstrupp einsetzen</button><button class="link" data-a="edit">Bearbeiten</button></div>'
+      : '<div class="th"><h3>Rettungstrupp</h3><span class="small">bereit, noch nicht angelegt</span></div><div><button class="b pri" id="btnRt">Rettungstrupp anlegen</button></div>';
+    var q = alle.filter(function (t) { return t.status === "bereit" && !t.rt; }), h = "";
     if (q.length) {
       var n = q[0];
       h += '<article class="t next" data-id="' + esc(n.id) + '"><div class="th"><h3>' + esc(n.name) + '</h3><span class="small">' + esc(n.planMin) + " min</span></div>";
@@ -775,7 +824,8 @@ dialog h2 { font-size: 1.2rem; }
     var done = alle.filter(function (t) { return t.status === "zurueck"; }).sort(function (a, b) { return b.end - a.end; });
     $("doneBlock").hidden = !done.length;
     $("doneList").innerHTML = done.map(function (t) {
-      return "<div><b>" + esc(t.name) + '</b><span class="small">' + hm(t.start) + "–" + hm(t.end) + " · " + mmss(t.end - t.start) + " min · " + esc(werteText(t, t.restWerte)) + "</span></div>";
+      return '<div data-id="' + esc(t.id) + '"><b>' + (t.reserve ? '<span class="uebtag">RESERVE</span>' : "") + esc(t.name) + '</b><span class="small">' + hm(t.start) + "–" + hm(t.end) + " · " + mmss(t.end - t.start) + " min · " + esc(werteText(t, t.restWerte)) + "</span>" +
+        (darf() ? '<div class="row"><button class="link" data-a="wieder">Wieder entsenden</button></div>' : "") + "</div>";
     }).join("");
 
     if (E) {
@@ -795,6 +845,7 @@ dialog h2 { font-size: 1.2rem; }
     }).join("") : "<p>Noch keine Geräteträger angelegt.</p>";
 
     renderLog(alle);
+    vorlagenZeigen();
     if (!$("viewAus").hidden) renderAus();
 
     var a = [];
@@ -806,6 +857,7 @@ dialog h2 { font-size: 1.2rem; }
       a.push('<div class="alert"><span>Noch ein Einsatz offen: ' + esc(e.name || "ohne Bezeichnung") + ", " + hm(e.start) + " Uhr" + (n ? ", " + n + " Trupp(s) unter Atemschutz. Warnungen dafür kommen hier nicht" : "") + '.</span> <button class="link" data-wechsel="' + esc(e.id) + '">Anzeigen</button></div>');
     });
     $("btnAlarm").hidden = !!(E && E.alarmT && !E.alarmEnde) || !darf() || !bekommtAlarm();
+    alle.forEach(function (t) { if (t.status === "laeuft" && !t.notfall && lage(t, now).k === "ueber") a.push('<div class="alert">' + esc(t.name) + " ist schon " + esc(t.planMin) + " min drinnen.</div>"); });
     if (alle.some(function (t) { return t.notfall && t.status === "laeuft"; })) a.push('<div class="alert">Notfall gemeldet. Rettungstrupp einsetzen.</div>');
     if (aktiv.length && E.rettung !== "bereit" && E.rettung !== "anfahrt") a.push('<div class="alert">Kein Rettungstrupp gemeldet.</div>');
     alle.forEach(function (t) {
@@ -852,15 +904,15 @@ dialog h2 { font-size: 1.2rem; }
       if (t.status !== "laeuft") return;
       var L = lage(t, now); sig.push(t.id + L.k);
       drin += t.traeger.length;
-      if (L.rank < 3) level = 2; else if (L.rank === 3 && !level) level = 1;
+      if (L.rank < 3 && L.k !== "ueber") level = 2; else if (L.rank <= 3 && !level) level = 1;
       var nx = naechsteAbfrage(t, now);
       if (nx && nx.in > 0 && (next == null || nx.in < next)) next = nx.in;
       var el = document.querySelector('.t[data-id="' + CSS.escape(t.id) + '"]');
       if (!el || !el.querySelector('[data-f="rest"]')) return;
-      var plan = t.planMin * MIN, used = now - t.start, rem = plan - used;
-      el.querySelector('[data-f="rest"]').textContent = (rem < 0 ? "+" : "") + mmss(rem);
-      el.querySelector('[data-f="sub"]').textContent = (rem < 0 ? "über Zeit" : "von " + t.planMin + " min") + (nx && nx.in > 0 ? " · " + nx.label + " in " + mmss(nx.in) : "");
-      el.querySelector('[data-f="bar"]').style.width = Math.min(100, used / plan * 100) + "%";
+      var plan = t.planMin * MIN, used = Math.max(0, now - t.start);
+      el.querySelector('[data-f="rest"]').textContent = mmss(used);
+      el.querySelector('[data-f="sub"]').textContent = (used >= plan ? "seit " + mmss(used - plan) + " über " + t.planMin + " min" : "Warnung bei " + t.planMin + " min") + (nx && nx.in > 0 ? " · " + nx.label + " in " + mmss(nx.in) : "");
+      el.querySelector('[data-f="bar"]').style.width = Math.min(100, used / (plan * 1.5) * 100) + "%";
     });
     var s = sig.join("|");
     if (lastSig && s !== lastSig) { render(); return; }
@@ -895,6 +947,12 @@ dialog h2 { font-size: 1.2rem; }
 
   /* ---------- Synchronisation ---------- */
   var syncing = false, syncTimer = null, syncErr = "";
+  // Häufiger Tippfehler: nur die Ordner-Adresse eingetragen, ohne /api.php
+  function adresse(v) {
+    v = String(v || "").trim();
+    if (v && !/\.php(\?|$)/i.test(v)) v = v.replace(/\/+$/, "") + "/api.php";
+    return v;
+  }
   function serverUrl() {
     if (DB.meta.server) return DB.meta.server;
     if (!CAP && /^https?:$/.test(location.protocol) && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return new URL("api.php", location.href).href;
@@ -968,11 +1026,13 @@ dialog h2 { font-size: 1.2rem; }
   }
 
   var D = { t: null, fn: null, last: [], ok: "", confirmed: false };
-  function druckDlg(t, title, ok, fn) {
-    D = { t: t, fn: fn, last: letzteWerte(t), ok: ok, confirmed: false };
+  // niedrigster = true: nur ein Feld für den niedrigsten Druck im Trupp
+  function druckDlg(t, title, ok, fn, niedrigster) {
+    var lw = letzteWerte(t);
+    D = { t: t, fn: fn, last: niedrigster ? [Math.min.apply(null, lw)] : (t.reports.length && t.reports[t.reports.length - 1].niedrig != null ? startWerte(t) : lw), ok: ok, confirmed: false, niedrig: !!niedrigster };
     $("ddTitle").textContent = title; $("ddSave").textContent = ok; $("ddErr").textContent = "";
     var box = $("ddFelder"); box.innerHTML = "";
-    t.traeger.forEach(function (x, i) {
+    (niedrigster ? [{ name: "Niedrigster Druck im Trupp" }] : t.traeger).forEach(function (x, i) {
       var d = document.createElement("div"); d.className = "pf";
       d.innerHTML = '<label for="dPress' + i + '"></label><input id="dPress' + i + '" type="number" inputmode="numeric" min="0" max="350">';
       d.children[0].textContent = x.name; d.children[1].placeholder = D.last[i];
@@ -986,12 +1046,12 @@ dialog h2 { font-size: 1.2rem; }
     var f = $("ddFelder").querySelectorAll("input"), w = [];
     for (var i = 0; i < f.length; i++) {
       var p = parseInt(f[i].value, 10);
-      if (!(p >= 0 && p <= 350)) { $("ddErr").textContent = D.t.traeger[i].name + ": Druck zwischen 0 und 350 bar eintragen."; f[i].focus(); return; }
+      if (!(p >= 0 && p <= 350)) { $("ddErr").textContent = (D.niedrig ? "Niedrigster Druck" : D.t.traeger[i].name) + ": zwischen 0 und 350 bar eintragen."; f[i].focus(); return; }
       w.push(p);
     }
     var hi = w.findIndex(function (v, i) { return v > D.last[i]; });
     if (hi >= 0 && !D.confirmed) {
-      $("ddErr").textContent = D.t.traeger[hi].name + ": " + w[hi] + " bar ist mehr als zuletzt (" + D.last[hi] + " bar). Bitte prüfen.";
+      $("ddErr").textContent = (D.niedrig ? "Niedrigster Druck" : D.t.traeger[hi].name) + ": " + w[hi] + " bar ist mehr als zuletzt (" + D.last[hi] + " bar). Bitte prüfen.";
       D.confirmed = true; $("ddSave").textContent = "Trotzdem speichern"; f[hi].focus(); return;
     }
     $("dlgDruck").close();
@@ -1007,6 +1067,24 @@ dialog h2 { font-size: 1.2rem; }
   }
   function funkZeit(ts) { F.zeit = ts; $("dfZeit").textContent = ts ? hms(ts) : "Zeit beim Tippen"; $("dfZeit").className = ts ? "" : "wait"; }
   function funkDlg(t) { F.t = t; $("dfTitle").textContent = t.name; $("dfText").value = ""; funkZeit(Date.now()); funkLog(); $("dlgFunk").showModal(); $("dfText").focus(); }
+  // Funk-Vorlagen: Knöpfe in beiden Funk-Feldern, Liste unter Einstellungen
+  function vorlagenZeigen() {
+    var v = cfg().vorlagen;
+    document.querySelectorAll("[data-vorl]").forEach(function (box) {
+      box.innerHTML = v.map(function (x) { return '<button type="button" class="b" data-vt="' + esc(x) + '">' + esc(x) + "</button>"; }).join("");
+    });
+    if (document.activeElement !== $("sVorl")) $("sVorl").value = v.join("\n");
+    $("sVorl").disabled = !darf();
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-vt]"); if (!b) return;
+    var inp = $(b.closest("[data-vorl]").dataset.vorl);
+    inp.value = b.dataset.vt; inp.dispatchEvent(new Event("input")); inp.focus();
+  });
+  $("sVorl").addEventListener("change", function () {
+    var v = this.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+    put("config", "main", { funkVorlagen: v.length ? v : VORLAGEN }); $("sVorlMsg").textContent = "Gespeichert."; render();
+  });
   $("dfText").addEventListener("input", function () { if (this.value.trim() && !F.zeit) funkZeit(Date.now()); });
   $("formFunk").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -1020,7 +1098,8 @@ dialog h2 { font-size: 1.2rem; }
   function traegerRow(name, druck) {
     var n = $("dTraeger").children.length + 1, d = document.createElement("div");
     d.className = "tr";
-    d.innerHTML = '<select id="dT' + n + '" aria-label="Geräteträger ' + n + '"></select><input id="dP' + n + '" type="number" inputmode="numeric" aria-label="Druck ' + n + ' in bar" placeholder="bar"><input class="tneu" id="dN' + n + '" type="text" aria-label="Neuer Name ' + n + '" placeholder="Name" autocomplete="off">';
+    d.innerHTML = '<select id="dT' + n + '" aria-label="Geräteträger ' + n + '"></select><input id="dP' + n + '" type="number" inputmode="numeric" aria-label="Druck ' + n + ' in bar" placeholder="bar"><input class="tneu" id="dN' + n + '" type="text" aria-label="Neuer Name ' + n + '" placeholder="Name" autocomplete="off"><button type="button" class="b tweg" aria-label="Geräteträger ' + n + ' entfernen" title="Entfernen">×</button>';
+    d.children[3].addEventListener("click", function () { d.remove(); });
     var sel = d.children[0], neu = d.children[2], belegt = [], ps = personen();
     trupps(E).forEach(function (t) { if (t.status !== "zurueck" && t.id !== editId) t.traeger.forEach(function (x) { belegt.push(x.name); }); });
     function opt(v, txt, off) { var o = document.createElement("option"); o.value = v; o.textContent = txt; o.disabled = !!off; sel.appendChild(o); }
@@ -1034,13 +1113,16 @@ dialog h2 { font-size: 1.2rem; }
     d.children[1].value = druck != null ? druck : 300;
     $("dTraeger").appendChild(d);
   }
-  function truppDlg(t) {
-    editId = t ? t.id : null;
-    $("dtTitle").textContent = t ? "Trupp bearbeiten" : "Trupp vorbereiten";
-    $("dName").value = t ? t.name : "Trupp " + (trupps(E).length + 1);
+  // vorlage: Werte für einen neuen Trupp (wieder entsenden, Rettungstrupp)
+  var dlgRt = false;
+  function truppDlg(t, vorlage) {
+    editId = t ? t.id : null; dlgRt = !!(vorlage && vorlage.rt);
+    var v = t || vorlage || {};
+    $("dtTitle").textContent = t ? "Trupp bearbeiten" : dlgRt ? "Rettungstrupp anlegen" : vorlage ? "Trupp wieder entsenden" : "Trupp vorbereiten";
+    $("dName").value = v.name || "Trupp " + (trupps(E).filter(function (x) { return !x.rt; }).length + 1);
     $("dTraeger").innerHTML = "";
-    (t ? t.traeger : [{}, {}, {}]).forEach(function (x) { traegerRow(x.name, x.druck); });
-    $("dPlan").value = t ? t.planMin : cfg().stdZeit; $("dZiel").value = t ? t.ziel : ""; $("dErr").textContent = "";
+    (v.traeger || [{}, {}, {}]).forEach(function (x) { traegerRow(x.name, x.druck); });
+    $("dPlan").value = v.planMin || cfg().stdZeit; $("dZiel").value = v.ziel || ""; $("dErr").textContent = "";
     $("dlgTrupp").showModal();
   }
   $("formTrupp").addEventListener("submit", function (e) {
@@ -1063,6 +1145,7 @@ dialog h2 { font-size: 1.2rem; }
     if (editId) { put("trupp", editId, data); log(name, "Geändert"); }
     else {
       data.einsatzId = E.id; data.status = "bereit"; data.order = Date.now();
+      if (dlgRt) data.rt = true;
       put("trupp", uid(), data);
       log(name, "Vorbereitet: " + werteText(data, rows.map(function (x) { return x.druck; })) + (data.ziel ? ", Auftrag: " + data.ziel : ""));
     }
@@ -1082,34 +1165,45 @@ dialog h2 { font-size: 1.2rem; }
       var bereit = trupps(E).filter(function (x) { return x.status === "bereit"; });
       put("trupp", t.id, { order: (bereit[0] ? bereit[0].order : 0) - 1 });
     } else if (a === "edit") { truppDlg(t); return;
+    } else if (a === "wieder") { truppDlg(null, { name: t.name, traeger: t.traeger.map(function (x) { return { name: x.name }; }), planMin: t.planMin, ziel: t.ziel }); return;
     } else if (a === "funk") { funkDlg(t); return;
     } else if (a === "del") {
       confirmDlg(t.name + " entfernen?", "Der Protokolleintrag bleibt.", "Entfernen", function () { put("trupp", t.id, { del: true }); log(t.name, "Entfernt"); render(); });
       return;
     } else if (a === "druck") {
       var L = lage(t, now);
-      druckDlg(t, t.name + (L.k === "abfrage" ? " · Druck " + MS[L.ms].label : " · Druck"), "Speichern", function (w) {
+      druckDlg(t, t.name + (L.k === "abfrage" ? " · Druck " + MS[L.ms].label : " · Druck"), "Speichern", function (w1) {
+        var v = w1[0], w = t.traeger.map(function () { return v; });
         var nw = Date.now(), el = nw - t.start, plan = t.planMin * MIN, label = "Meldung", patch = {};
         for (var i = 0; i < MS.length; i++) if (!t.ms[i] && el + MIN >= plan * MS[i].f) { patch["ms" + i] = true; t.ms[i] = true; label = MS[i].label; }
         if (t.noContact) { patch.noContact = false; log(t.name, "Kontakt wieder da"); }
         if (Object.keys(patch).length) put("trupp", t.id, patch);
-        put("report", uid(), { truppId: t.id, einsatzId: E.id, t: nw, label: label, werte: w });
-        log(t.name, "Druck " + label + ": " + werteText(t, w)); render();
-      });
+        put("report", uid(), { truppId: t.id, einsatzId: E.id, t: nw, label: label, werte: w, niedrig: v });
+        log(t.name, "Druck " + label + ": niedrigster " + v + " bar"); render();
+      }, true);
       return;
     } else if (a === "kontakt") {
       var L2 = lage(t, now), pk = { noContact: true };
       if (L2.ms != null) pk["ms" + L2.ms] = true;
       put("trupp", t.id, pk); log(t.name, "Keine Antwort auf Druckabfrage");
     } else if (a === "zurueck") {
-      druckDlg(t, t.name + " · Rückmeldung", "Zurück", function (w) {
+      druckDlg(t, t.name + " · Innenangriff beendet", "Innenangriff beendet", function (w) {
         var end = Date.now();
         put("trupp", t.id, { status: "zurueck", end: end, restWerte: w, notfall: false, noContact: false });
-        log(t.name, "Zurück, Restdruck: " + werteText(t, w) + ", Dauer " + mmss(end - t.start)); render();
+        log(t.name, "Innenangriff beendet, Restdruck: " + werteText(t, w) + ", Dauer " + mmss(end - t.start)); render();
       });
       return;
     } else if (a === "notfall") {
-      if (t.notfall) { put("trupp", t.id, { notfall: false }); log(t.name, "Notfall beendet"); render(); return; }
+      if (t.notfall) {
+        confirmDlg("Notfall " + t.name + " beenden?", "Der Trupp kommt auf Reserve. Danach den Restdruck eintragen.", "Beenden, auf Reserve", function () {
+          druckDlg(t, t.name + " · Notfall beendet", "Auf Reserve", function (w) {
+            var end = Date.now();
+            put("trupp", t.id, { status: "zurueck", end: end, restWerte: w, notfall: false, noContact: false, reserve: true });
+            log(t.name, "Notfall beendet, Trupp auf Reserve. Restdruck: " + werteText(t, w) + ", Dauer " + mmss(end - t.start)); render();
+          });
+        });
+        return;
+      }
       confirmDlg("Notfall " + t.name + "?", "Wird rot markiert und protokolliert.", "Notfall melden", function () { put("trupp", t.id, { notfall: true }); log(t.name, "NOTFALL"); render(); });
       return;
     } else if (a === "plus") { put("trupp", t.id, { start: t.start - MIN }); log(t.name, "Start 1 min früher");
@@ -1136,6 +1230,7 @@ dialog h2 { font-size: 1.2rem; }
   document.querySelectorAll("nav button").forEach(function (b) { b.addEventListener("click", function () { show(b.dataset.view); }); });
   $("viewTafel").addEventListener("click", function (e) {
     if (e.target.closest("#btnNeu")) { truppDlg(null); return; }
+    if (e.target.closest("#btnRt")) { truppDlg(null, { name: "Rettungstrupp", rt: true }); return; }
     var b = e.target.closest("[data-a]"); if (!b) return;
     aktion(b.closest("[data-id]").dataset.id, b.dataset.a);
   });
@@ -1196,7 +1291,7 @@ dialog h2 { font-size: 1.2rem; }
   $("alarmOv").addEventListener("cancel", function (e) { e.preventDefault(); }); // nur mit „Gesehen“ schließen
   $("aoOk").addEventListener("click", function () {
     var a = alarmOffen(); if (a) { DB.meta.alarmAck = a.alarmT; persist(); log("Alarm", "Gesehen", { einsatzId: a.id }); if (BG) BG.ack({ t: a.alarmT }).catch(function () {}); }
-    if ($("alarmOv").open) $("alarmOv").close(); render();
+    sireneStop(); if ($("alarmOv").open) $("alarmOv").close(); render();
   });
   $("alerts").addEventListener("click", function (e) {
     var w = e.target.closest("[data-wechsel]");
@@ -1329,6 +1424,7 @@ dialog h2 { font-size: 1.2rem; }
     $("lServerBox").hidden = !!eigen;
     if (!$("lServer").value) $("lServer").value = DB.meta.server || "";
     $("lErr").textContent = "";
+    if (!eigen && $("lServer").value.trim()) $("lServer").value = adresse($("lServer").value);
     var url = eigen ? serverUrl() : $("lServer").value.trim();
     if (!url) return setSetup(false);
     api("status", {}, url).then(function (j) { setSetup(!j.hasUsers); }, function () { setSetup(false); });
@@ -1355,6 +1451,7 @@ dialog h2 { font-size: 1.2rem; }
   $("lModus").addEventListener("click", function () { regModus = !regModus; $("lErr").textContent = ""; setSetup(false); });
   $("viewLogin").addEventListener("submit", function (e) {
     e.preventDefault();
+    if (!(serverUrl() && !DB.meta.server) && $("lServer").value.trim()) $("lServer").value = adresse($("lServer").value);
     var eigen = serverUrl() && !DB.meta.server, url = eigen ? serverUrl() : $("lServer").value.trim();
     var name = $("lName").value.trim(), pw = $("lPass").value;
     if (!url || !/^https?:\/\//i.test(url)) { $("lErr").textContent = "Adresse der Schnittstelle eintragen, z. B. http://10.0.0.253:8090/api.php"; return; }
