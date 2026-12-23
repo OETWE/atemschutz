@@ -19,6 +19,16 @@
 **Feedback beim Einsatzende**
 - Beim Beenden eines Einsatzes gibt es ein freies Feld für Feedback. Es steht mit Uhrzeit und Namen im Protokoll.
 
+**Mehrere Einsätze gleichzeitig**
+- Sind zwei Einsätze offen, steht das jetzt als rote Warnung auf der Tafel, mit „Anzeigen“ zum Umschalten. Das Gerät bleibt bei dem Einsatz, den es begonnen oder gewählt hat. Vorher verschwanden die Trupps des älteren Einsatzes von der Tafel.
+- Ein Alarm kommt auf allen Geräten an, egal welchen Einsatz sie gerade anzeigen.
+
+**Datensicherung und Abgleich**
+- Sicherung einspielen füllt jetzt auch einen neuen, leeren Server, wenn das Gerät die Daten schon hat.
+- Große Datenmengen werden in Paketen übertragen.
+- Wird ein Konto auf „Nur lesen“ gestellt, bleiben noch nicht übertragene Einträge als offen sichtbar.
+- Auswertung öffnet auch nach Jahren an Einsätzen schnell.
+
 **Schnellerer Abgleich**
 - Während eines Einsatzes gleicht die App alle 3 Sekunden ab statt alle 10.
 

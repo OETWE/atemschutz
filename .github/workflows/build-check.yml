@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 20
       - name: Test Abgleich (App)
-        run: node test/merge.test.js
+        run: node test/merge.test.js && node test/sync.test.js
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

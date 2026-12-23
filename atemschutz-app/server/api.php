@@ -149,8 +149,9 @@ try {
         case 'setup':
             if ($anzahlUser > 0) fehler(403, 'Es gibt schon Konten. Bitte anmelden.');
             $name = $pruefeName($req['name'] ?? ''); $pw = $pruefePw($req['password'] ?? '');
-            // Prüfung und Anlage in einem Schritt: zwei gleichzeitige Einrichtungen legen nie zwei Administratoren an
-            $n = $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, alarm) SELECT ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM asu_users)');
+            // Prüfung und Anlage in einem Schritt: zwei gleichzeitige Einrichtungen legen nie zwei Administratoren an.
+            // „FROM (SELECT 1 …)“, weil MySQL 5.7 kein WHERE ohne FROM kennt.
+            $n = $pdo->prepare('INSERT INTO asu_users (name, name_lc, pass, role, created, alarm) SELECT ?, ?, ?, ?, ?, 1 FROM (SELECT 1 AS x) AS eine WHERE NOT EXISTS (SELECT 1 FROM asu_users)');
             $n->execute([$name, mb_strtolower($name), password_hash($pw, PASSWORD_DEFAULT), 'admin', $jetzt]);
             if ($n->rowCount() === 0) fehler(403, 'Es gibt schon Konten. Bitte anmelden.');
             $id = (int)$pdo->lastInsertId();
@@ -229,7 +230,7 @@ try {
             $empfang = !empty($ich['alarm']);
             $alarm = null;
             if ($empfang) {
-                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz' AND data LIKE '%\"alarmT\"%' AND COALESCE(json_extract(data, '$.d.alarmEnde'), 0) = 0") as $z) {
+                foreach ($pdo->query("SELECT data FROM asu_docs WHERE c = 'einsatz' AND data LIKE '%\"alarmT\"%'") as $z) {
                     $d = (json_decode($z['data'], true) ?: [])['d'] ?? [];
                     if (!empty($d['del']) || !empty($d['closed']) || empty($d['alarmT']) || !empty($d['alarmEnde'])) continue;
                     if ($alarm && $alarm['t'] >= (float)$d['alarmT']) continue;
