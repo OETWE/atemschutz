@@ -16,6 +16,9 @@
 - Startet nach dem Neustart des Geräts automatisch wieder. Mit „Probealarm“ lässt es sich testen.
 - Braucht etwas mehr Akku. Oben in der Leiste steht „Alarm-Bereitschaft“.
 
+**Feedback beim Einsatzende**
+- Beim Beenden eines Einsatzes gibt es ein freies Feld für Feedback. Es steht mit Uhrzeit und Namen im Protokoll.
+
 **Schnellerer Abgleich**
 - Während eines Einsatzes gleicht die App alle 3 Sekunden ab statt alle 10.
 

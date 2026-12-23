@@ -36,7 +36,7 @@ html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area
 body { margin: 0; background: var(--bg); color: var(--fg); font: 400 16px/1.45 var(--sans); font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
 [hidden] { display: none !important; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 h1, h2, h3 { margin: 0; font-weight: 500; line-height: 1.2; }
@@ -131,7 +131,7 @@ details.more .row { margin-top: 4px; }
 .log div { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .log div:first-child { border-top: 0; }
 .log time { color: var(--muted); }
-.log p { margin: 0; overflow-wrap: anywhere; }
+.log p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .log p span { color: var(--muted); }
 .log p em { font-style: normal; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--fg); border-radius: 3px; padding: 0 4px; margin-right: 6px; }
 .funk { display: grid; gap: 8px; padding: 14px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
@@ -165,6 +165,7 @@ table.stat tfoot td { font-weight: 600; }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field > span, .lbl { font-size: .85rem; color: var(--muted); }
 input[type], select { width: 100%; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); }
+textarea { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); resize: vertical; }
 .addrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .plist > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .plist .pn { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
@@ -403,6 +404,7 @@ dialog h2 { font-size: 1.2rem; }
   <div class="dbody">
     <h2 id="dcTitle"></h2>
     <p id="dcText" class="small" style="margin:0"></p>
+    <textarea id="dcFeedback" rows="4" aria-label="Feedback zum Einsatz" placeholder="Feedback zum Einsatz (optional): Was lief gut, was nicht?" hidden></textarea>
     <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button type="button" class="b pri" id="dcOk"></button></div>
   </div>
 </dialog>
@@ -946,7 +948,8 @@ dialog h2 { font-size: 1.2rem; }
   }
 
   /* ---------- Dialoge ---------- */
-  function confirmDlg(title, text, ok, fn) {
+  function confirmDlg(title, text, ok, fn, feedback) {
+    $("dcFeedback").hidden = !feedback; $("dcFeedback").value = "";
     $("dcTitle").textContent = title; $("dcText").textContent = text; $("dcOk").textContent = ok;
     $("dcOk").onclick = function () { $("dlgConfirm").close(); fn(); };
     $("dlgConfirm").showModal();
@@ -1131,10 +1134,14 @@ dialog h2 { font-size: 1.2rem; }
     E = get("einsatz", id); log("Einsatz", "Überwachung begonnen" + (ueb ? " (Übung)" : "")); $("startUebung").checked = false; $("startName").value = ""; logSel = id; render();
   });
   $("btnEnde").addEventListener("click", function () {
-    var drin = trupps(E).filter(function (t) { return t.status === "laeuft"; }).length;
+    var id = E.id, drin = trupps(E).filter(function (t) { return t.status === "laeuft"; }).length;
     confirmDlg("Einsatz beenden?", drin ? "Achtung: " + drin + " Trupp(s) noch im Einsatz. Das Protokoll bleibt im Archiv." : "Das Protokoll bleibt im Archiv unter Protokoll.", "Beenden", function () {
-      log("Einsatz", "Überwachung beendet"); put("einsatz", E.id, { closed: true, closedAt: Date.now() }); render(); show("tafel");
-    });
+      var f = $("dcFeedback").value.trim();
+      E = get("einsatz", id); // kann inzwischen auf einem anderen Gerät beendet worden sein, das Feedback bleibt trotzdem erhalten
+      if (f) log("Einsatz", "Feedback: " + f);
+      if (!E.closed) { log("Einsatz", "Überwachung beendet"); put("einsatz", id, { closed: true, closedAt: Date.now() }); }
+      render(); show("tafel");
+    }, true);
   });
   $("bgAn").addEventListener("change", function () {
     DB.meta.bgAlarm = this.checked; persist(); $("bgMsg").textContent = "";
