@@ -10,6 +10,9 @@
 - „Zurück“ heißt jetzt „Innenangriff beendet“. Danach steht der Trupp in einer schmalen Zeile mit „Wieder entsenden“.
 - Rettungstrupp: Steht er auf „bereit“, lässt er sich mit Leuten und Druck anlegen und direkt einsetzen.
 
+- „Notfall beenden“ fragt den Restdruck ab und stellt den Trupp auf Reserve.
+- Beim Vorbereiten und Wieder-Entsenden lassen sich Geräteträger mit × entfernen und austauschen.
+
 **Funk**
 - Funk-Vorlagen als Knöpfe im Funk-Fenster und im Protokoll. Eigene Vorlagen unter Einstellungen > Funk-Vorlagen.
 

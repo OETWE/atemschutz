@@ -189,7 +189,8 @@ dialog { border: 0; border-radius: 8px; padding: 0; background: var(--bg); color
 dialog::backdrop { background: rgba(0, 0, 0, .5); }
 dialog form, dialog .dbody { display: grid; gap: 16px; padding: 20px; }
 dialog h2 { font-size: 1.2rem; }
-.tr { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; }
+.tr { display: grid; grid-template-columns: minmax(0, 1fr) 92px 44px; gap: 8px; }
+.tr .tweg { min-height: 48px; padding: 0; font-size: 1.3rem; line-height: 1; }
 .tr .tneu { grid-column: 1 / -1; }
 .pf { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; align-items: center; }
 .pf label { overflow-wrap: anywhere; }
@@ -270,7 +271,7 @@ dialog h2 { font-size: 1.2rem; }
       <div class="rtbox" id="rtBox" hidden></div>
       <section><h2>Im Einsatz</h2><div class="list" id="aktiv"></div></section>
       <section><h2>Als Nächstes</h2><div class="list" id="naechste"></div></section>
-      <section id="doneBlock" hidden><h2>Innenangriff beendet</h2><div class="done" id="doneList"></div></section>
+      <section id="doneBlock" hidden><h2>Innenangriff beendet und Reserve</h2><div class="done" id="doneList"></div></section>
     </div>
   </div>
 
@@ -792,7 +793,7 @@ dialog h2 { font-size: 1.2rem; }
     var done = alle.filter(function (t) { return t.status === "zurueck"; }).sort(function (a, b) { return b.end - a.end; });
     $("doneBlock").hidden = !done.length;
     $("doneList").innerHTML = done.map(function (t) {
-      return '<div data-id="' + t.id + '"><b>' + esc(t.name) + '</b><span class="small">' + hm(t.start) + "–" + hm(t.end) + " · " + mmss(t.end - t.start) + " min · " + esc(werteText(t, t.restWerte)) + "</span>" +
+      return '<div data-id="' + t.id + '"><b>' + (t.reserve ? '<span class="uebtag">RESERVE</span>' : "") + esc(t.name) + '</b><span class="small">' + hm(t.start) + "–" + hm(t.end) + " · " + mmss(t.end - t.start) + " min · " + esc(werteText(t, t.restWerte)) + "</span>" +
         (darf() ? '<div class="row"><button class="link" data-a="wieder">Wieder entsenden</button></div>' : "") + "</div>";
     }).join("");
 
@@ -1058,7 +1059,8 @@ dialog h2 { font-size: 1.2rem; }
   function traegerRow(name, druck) {
     var n = $("dTraeger").children.length + 1, d = document.createElement("div");
     d.className = "tr";
-    d.innerHTML = '<select id="dT' + n + '" aria-label="Geräteträger ' + n + '"></select><input id="dP' + n + '" type="number" inputmode="numeric" aria-label="Druck ' + n + ' in bar" placeholder="bar"><input class="tneu" id="dN' + n + '" type="text" aria-label="Neuer Name ' + n + '" placeholder="Name" autocomplete="off">';
+    d.innerHTML = '<select id="dT' + n + '" aria-label="Geräteträger ' + n + '"></select><input id="dP' + n + '" type="number" inputmode="numeric" aria-label="Druck ' + n + ' in bar" placeholder="bar"><input class="tneu" id="dN' + n + '" type="text" aria-label="Neuer Name ' + n + '" placeholder="Name" autocomplete="off"><button type="button" class="b tweg" aria-label="Geräteträger ' + n + ' entfernen" title="Entfernen">×</button>';
+    d.children[3].addEventListener("click", function () { d.remove(); });
     var sel = d.children[0], neu = d.children[2], belegt = [], ps = personen();
     trupps(E).forEach(function (t) { if (t.status !== "zurueck" && t.id !== editId) t.traeger.forEach(function (x) { belegt.push(x.name); }); });
     function opt(v, txt, off) { var o = document.createElement("option"); o.value = v; o.textContent = txt; o.disabled = !!off; sel.appendChild(o); }
@@ -1153,7 +1155,16 @@ dialog h2 { font-size: 1.2rem; }
       });
       return;
     } else if (a === "notfall") {
-      if (t.notfall) { put("trupp", t.id, { notfall: false }); log(t.name, "Notfall beendet"); render(); return; }
+      if (t.notfall) {
+        confirmDlg("Notfall " + t.name + " beenden?", "Der Trupp kommt auf Reserve. Danach den Restdruck eintragen.", "Beenden, auf Reserve", function () {
+          druckDlg(t, t.name + " · Notfall beendet", "Auf Reserve", function (w) {
+            var end = Date.now();
+            put("trupp", t.id, { status: "zurueck", end: end, restWerte: w, notfall: false, noContact: false, reserve: true });
+            log(t.name, "Notfall beendet, Trupp auf Reserve. Restdruck: " + werteText(t, w) + ", Dauer " + mmss(end - t.start)); render();
+          });
+        });
+        return;
+      }
       confirmDlg("Notfall " + t.name + "?", "Wird rot markiert und protokolliert.", "Notfall melden", function () { put("trupp", t.id, { notfall: true }); log(t.name, "NOTFALL"); render(); });
       return;
     } else if (a === "plus") { put("trupp", t.id, { start: t.start - MIN }); log(t.name, "Start 1 min früher");
