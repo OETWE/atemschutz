@@ -803,7 +803,7 @@ dialog h2 { font-size: 1.2rem; }
     if (E) offene().forEach(function (e) {
       if (e.id === E.id) return;
       var n = trupps(e).filter(function (t) { return t.status === "laeuft"; }).length;
-      a.push('<div class="alert"><span>Noch ein Einsatz offen: ' + esc(e.name || "ohne Bezeichnung") + ", " + hm(e.start) + " Uhr" + (n ? ", " + n + " Trupp(s) unter Atemschutz. Warnungen dafür kommen hier nicht" : "") + '.</span><button class="link" data-wechsel="' + esc(e.id) + '">Anzeigen</button></div>');
+      a.push('<div class="alert"><span>Noch ein Einsatz offen: ' + esc(e.name || "ohne Bezeichnung") + ", " + hm(e.start) + " Uhr" + (n ? ", " + n + " Trupp(s) unter Atemschutz. Warnungen dafür kommen hier nicht" : "") + '.</span> <button class="link" data-wechsel="' + esc(e.id) + '">Anzeigen</button></div>');
     });
     $("btnAlarm").hidden = !!(E && E.alarmT && !E.alarmEnde) || !darf() || !bekommtAlarm();
     if (alle.some(function (t) { return t.notfall && t.status === "laeuft"; })) a.push('<div class="alert">Notfall gemeldet. Rettungstrupp einsetzen.</div>');
