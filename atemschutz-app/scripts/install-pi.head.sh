@@ -2,7 +2,7 @@
 # Atemschutzüberwachung – Installation auf Raspberry Pi (Raspberry Pi OS / Debian)
 # Aufruf: sudo bash atemschutz-install.sh
 # Installiert Apache + PHP + SQLite, legt die App unter /var/www/html/atemschutz ab
-# und erzeugt einen Zugangscode. Erneut ausführen = Update, Daten und Code bleiben.
+# Erneut ausführen = Update, die Daten bleiben.
 set -euo pipefail
 
 ZIEL="${ZIEL:-/var/www/html/atemschutz}"
@@ -31,18 +31,15 @@ cp -r "$TMP"/. "$ZIEL"/
 rm -rf "$TMP"
 
 if [ ! -f "$ZIEL/config.php" ]; then
-  CODE="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
   cat > "$ZIEL/config.php" <<CFG
 <?php
 return [
-    'zugangscode' => '${CODE}',
     'db' => 'sqlite',
     'sqlite_pfad' => __DIR__ . '/data/atemschutz.sqlite',
 ];
 CFG
   NEU=1
 else
-  CODE="$(sed -n "s/.*'zugangscode' => '\(.*\)'.*/\1/p" "$ZIEL/config.php")"
   NEU=0
 fi
 
@@ -57,11 +54,11 @@ chown root:"$WEBUSER" "$ZIEL/config.php"; chmod 640 "$ZIEL/config.php"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "================ Fertig ================"
-[ "$NEU" = 1 ] && echo "Installiert." || echo "Aktualisiert (Daten und Zugangscode unverändert)."
+[ "$NEU" = 1 ] && echo "Installiert." || echo "Aktualisiert (Daten unverändert)."
 echo "Webversion:      http://${IP:-<IP>}/atemschutz/"
-echo "In der App unter Einstellungen > Server eintragen:"
+echo "In der App beim Anmelden als Adresse eintragen:"
 echo "  Adresse:       http://${IP:-<IP>}/atemschutz/api.php"
-echo "  Zugangscode:   ${CODE}"
+[ "$NEU" = 1 ] && echo "Zuerst die Webversion im Browser öffnen und den ersten Administrator anlegen."
 echo "========================================"
 exit 0
 __ARCHIV__

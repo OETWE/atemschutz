@@ -1,0 +1,13 @@
+# Erzeugt von npm / npx cap sync / Gradle / npm run web
+node_modules/
+atemschutz-app/webserver/
+atemschutz-app/android/app/src/main/assets/public/
+atemschutz-app/android/.gradle/
+atemschutz-app/android/build/
+atemschutz-app/android/app/build/
+
+# Zugangsdaten und Daten nie einchecken
+config.php
+*.sqlite
+*.jks
+*.jks.base64.txt

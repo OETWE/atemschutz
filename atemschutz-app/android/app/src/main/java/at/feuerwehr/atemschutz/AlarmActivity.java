@@ -74,6 +74,13 @@ public class AlarmActivity extends Activity {
         setContentView(box);
     }
 
+    // singleInstance: ein neuer Alarm landet hier, Text und Zeit neu aufbauen
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        recreate();
+    }
+
     private void gesehen() {
         long t = AlarmService.ringingT;
         Intent ack = new Intent(this, AlarmService.class).setAction(AlarmService.ACTION_ACK).putExtra("t", t);

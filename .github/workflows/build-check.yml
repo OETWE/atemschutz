@@ -16,9 +16,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test Schnittstelle (api.php)
+        run: php server/test_api.php
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Test Abgleich (App)
+        run: node test/merge.test.js && node test/sync.test.js
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
