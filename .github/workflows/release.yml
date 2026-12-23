@@ -72,6 +72,26 @@ jobs:
           sh scripts/build-web.sh
           cd webserver && zip -qr "$GITHUB_WORKSPACE/atemschutz-webserver-${{ steps.v.outputs.version }}.zip" . -x config.php "data/*.sqlite"
 
+      # Webseite automatisch hochladen, wenn die Zugangsdaten als Secrets eingetragen sind
+      # (FTP_SERVER, FTP_USER, FTP_PASSWORD, FTP_DIR, optional FTP_PROTOKOLL = ftp oder sftp).
+      # config.php und der Ordner data/ werden nie überschrieben oder gelöscht.
+      - name: Webseite aktualisieren
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIR: ${{ secrets.FTP_DIR }}
+          FTP_PROTOKOLL: ${{ secrets.FTP_PROTOKOLL }}
+        run: |
+          if [ -z "$FTP_SERVER" ]; then echo "Keine FTP-Zugangsdaten eingetragen, Webseite wird nicht hochgeladen."; exit 0; fi
+          sudo apt-get install -y -qq lftp >/dev/null
+          P="${FTP_PROTOKOLL:-ftp}"
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "$P://$FTP_SERVER" -e "
+            set net:max-retries 2; set net:timeout 30;
+            set ftp:ssl-allow true; set sftp:auto-confirm yes;
+            mirror -R --verbose --no-perms --exclude-glob config.php --exclude-glob config.sample.php --exclude data/ webserver/ '${FTP_DIR:-/}';
+            bye"
+
       - name: Release anlegen
         uses: softprops/action-gh-release@v2
         with:
