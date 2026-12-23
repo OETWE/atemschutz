@@ -520,20 +520,38 @@ dialog h2 { font-size: 1.2rem; }
   }
   function alarmOffen() { var a = alarmAktiv(); return a && bekommtAlarm() && DB.meta.alarmAck !== a.alarmT ? a : null; }
   var lastSirene = 0;
+  // Sirenenton (sirene.wav, nahtlose Schleife) läuft, bis der Alarm gesehen oder beendet ist
+  var sirBuf = null, sirQuelle = null;
+  function sireneLaden() {
+    if (sirBuf || !audio || sireneLaden.laeuft) return;
+    sireneLaden.laeuft = true;
+    fetch("sirene.wav").then(function (r) { return r.arrayBuffer(); })
+      .then(function (b) { return new Promise(function (ok, nein) { audio.decodeAudioData(b, ok, nein); }); })
+      .then(function (x) { sirBuf = x; }, function () { sireneLaden.laeuft = false; });
+  }
+  function sireneStop() { if (sirQuelle) { try { sirQuelle.stop(); } catch (e) {} sirQuelle = null; } }
   function sirene() {
+    try { if (navigator.vibrate) navigator.vibrate([600, 200, 600]); } catch (e) {}
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === "suspended") audio.resume();
+      if (sirQuelle) return;
+      if (sirBuf) {
+        var q = audio.createBufferSource(), gn = audio.createGain();
+        q.buffer = sirBuf; q.loop = true; gn.gain.value = .9;
+        q.connect(gn); gn.connect(audio.destination); q.start(); sirQuelle = q;
+        return;
+      }
+      sireneLaden(); // bis die Datei geladen ist: kurzer Ersatzton
       var t0 = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
       o.type = "sawtooth"; g.gain.value = .5;
       o.frequency.setValueAtTime(650, t0); o.frequency.linearRampToValueAtTime(1500, t0 + .55); o.frequency.linearRampToValueAtTime(650, t0 + 1.1);
       o.connect(g); g.connect(audio.destination); o.start(t0); o.stop(t0 + 1.1);
     } catch (e) {}
-    try { if (navigator.vibrate) navigator.vibrate([600, 200, 600]); } catch (e) {}
   }
   function alarmZeigen(now) {
     var a = alarmOffen(), ov = $("alarmOv");
-    if (!a) { if (ov.open) ov.close(); return; }
+    if (!a) { sireneStop(); if (ov.open) ov.close(); return; }
     if (!ov.open) {
       $("aoText").textContent = a.alarmText || "Alarm";
       $("aoWer").textContent = hm(a.alarmT) + " Uhr" + (a.alarmBy ? " · ausgelöst von " + a.alarmBy : "");
@@ -543,7 +561,7 @@ dialog h2 { font-size: 1.2rem; }
   }
   // Ton freischalten: Browser spielen erst nach einer Berührung Töne ab
   document.addEventListener("pointerdown", function () {
-    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {}
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); sireneLaden(); } catch (e) {}
   }, true);
 
   /* ---------- Alarm im Hintergrund (nur Android-App) ---------- */
@@ -1159,7 +1177,7 @@ dialog h2 { font-size: 1.2rem; }
   $("alarmOv").addEventListener("cancel", function (e) { e.preventDefault(); }); // nur mit „Gesehen“ schließen
   $("aoOk").addEventListener("click", function () {
     var a = alarmOffen(); if (a) { DB.meta.alarmAck = a.alarmT; persist(); log("Alarm", "Gesehen"); if (BG) BG.ack({ t: a.alarmT }).catch(function () {}); }
-    if ($("alarmOv").open) $("alarmOv").close(); render();
+    sireneStop(); if ($("alarmOv").open) $("alarmOv").close(); render();
   });
   $("alerts").addEventListener("click", function (e) {
     if (!e.target.closest('[data-al="ende"]')) return;
