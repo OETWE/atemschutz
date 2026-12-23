@@ -150,8 +150,9 @@ details.more .row { margin-top: 4px; }
 .funkrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .funk select { width: auto; max-width: 100%; }
 .set { display: grid; gap: 28px; }
-.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.chk input, .fl input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; accent-color: var(--fg); }
+.chk { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.chk small { display: block; color: var(--muted); font-size: .85rem; }
+.chk input[type], .fl input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; accent-color: var(--fg); }
 .fl { display: grid; }
 .fl > label, .fl > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .fl > :first-child { border-top: 0; }
@@ -248,7 +249,7 @@ dialog h2 { font-size: 1.2rem; }
     <div id="startBox" class="start" hidden>
       <section><h2>Kein laufender Einsatz</h2>
         <label class="field"><span>Bezeichnung und Ort</span><input id="startName" type="text" autocomplete="off" placeholder="z. B. Zimmerbrand, Hauptstraße 4"></label>
-        <label class="chk" id="startUebungLbl"><input type="checkbox" id="startUebung"> Übung (wird in der Statistik getrennt gezählt)</label>
+        <label class="chk" id="startUebungLbl"><input type="checkbox" id="startUebung"><span>Das ist eine Übung<small>Wird in der Statistik getrennt von Einsätzen gezählt.</small></span></label>
         <div><button class="b pri" id="btnStart">Einsatz beginnen</button></div>
       </section>
       <p class="rolehint" id="fristHint" hidden></p>
@@ -308,7 +309,7 @@ dialog h2 { font-size: 1.2rem; }
   <div id="viewSet" hidden class="set">
     <section id="setEinsatz"><h2>Einsatz</h2>
       <label class="field"><span>Bezeichnung und Ort</span><input id="sEinsatz" type="text" autocomplete="off"></label>
-      <label class="chk" id="sUebungLbl"><input type="checkbox" id="sUebung"> Übung</label>
+      <label class="chk" id="sUebungLbl"><input type="checkbox" id="sUebung"><span>Das ist eine Übung<small>Wird in der Statistik getrennt von Einsätzen gezählt.</small></span></label>
       <div><button class="b red" id="btnEnde">Einsatz beenden</button></div>
     </section>
     <section><h2>Geräteträger</h2>
