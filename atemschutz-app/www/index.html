@@ -859,6 +859,12 @@ dialog h2 { font-size: 1.2rem; }
 
   /* ---------- Synchronisation ---------- */
   var syncing = false, syncTimer = null, syncErr = "";
+  // Häufiger Tippfehler: nur die Ordner-Adresse eingetragen, ohne /api.php
+  function adresse(v) {
+    v = String(v || "").trim();
+    if (v && !/\.php(\?|$)/i.test(v)) v = v.replace(/\/+$/, "") + "/api.php";
+    return v;
+  }
   function serverUrl() {
     if (DB.meta.server) return DB.meta.server;
     if (!CAP && /^https?:$/.test(location.protocol) && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return new URL("api.php", location.href).href;
@@ -1282,6 +1288,7 @@ dialog h2 { font-size: 1.2rem; }
     $("lServerBox").hidden = !!eigen;
     if (!$("lServer").value) $("lServer").value = DB.meta.server || "";
     $("lErr").textContent = "";
+    if (!eigen && $("lServer").value.trim()) $("lServer").value = adresse($("lServer").value);
     var url = eigen ? serverUrl() : $("lServer").value.trim();
     if (!url) return setSetup(false);
     api("status", {}, url).then(function (j) { setSetup(!j.hasUsers); }, function () { setSetup(false); });
@@ -1308,6 +1315,7 @@ dialog h2 { font-size: 1.2rem; }
   $("lModus").addEventListener("click", function () { regModus = !regModus; $("lErr").textContent = ""; setSetup(false); });
   $("viewLogin").addEventListener("submit", function (e) {
     e.preventDefault();
+    if (!(serverUrl() && !DB.meta.server) && $("lServer").value.trim()) $("lServer").value = adresse($("lServer").value);
     var eigen = serverUrl() && !DB.meta.server, url = eigen ? serverUrl() : $("lServer").value.trim();
     var name = $("lName").value.trim(), pw = $("lPass").value;
     if (!url || !/^https?:\/\//i.test(url)) { $("lErr").textContent = "Adresse der Schnittstelle eintragen, z. B. http://10.0.0.253:8090/api.php"; return; }
