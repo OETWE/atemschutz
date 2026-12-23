@@ -1,5 +1,23 @@
 # Was ist neu
 
+## 1.2.0
+
+**Tafel**
+- Die Einsatzzeit zählt ab 0 hoch statt rückwärts. Bei 30 Minuten (einstellbar pro Trupp unter „Warnung nach Minuten“) ist ein roter Strich auf dem Balken.
+- Ab dann wird die Karte rot und oben steht „Trupp … ist schon 30 min drinnen“. Der Trupp bleibt trotzdem im Einsatz.
+- Großer roter Notfall-Knopf in der Mitte jeder Trupp-Karte.
+- Bei der Druckabfrage wird nur noch der niedrigste Druck im Trupp eingetragen.
+- „Zurück“ heißt jetzt „Innenangriff beendet“. Danach steht der Trupp in einer schmalen Zeile mit „Wieder entsenden“.
+- Rettungstrupp: Steht er auf „bereit“, lässt er sich mit Leuten und Druck anlegen und direkt einsetzen.
+
+**Funk**
+- Funk-Vorlagen als Knöpfe im Funk-Fenster und im Protokoll. Eigene Vorlagen unter Einstellungen > Funk-Vorlagen.
+
+**Sonstiges**
+- Eigener Sirenenton für den Alarm.
+- Die Server-Adresse bekommt `/api.php` automatisch ergänzt, wenn es fehlt.
+- Der Übungs-Haken beim Einsatz ist wieder normal groß, mit klarerem Text.
+
 ## 1.1.9
 
 **Alarm an alle**
