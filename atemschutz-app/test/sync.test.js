@@ -23,7 +23,7 @@ function app(anzahl, serverRolle) {
   const sync = new Function('DB', 'fetch', 'navigator', 'window', 'serverUrl', 'syncLabel', 'syncSoon', 'persist', 'render', 'apiMerken',
     'var syncing = false, syncTimer = null, syncErr = "";\n' + ['darf', 'merge', 'dirtyDocs', 'sync'].map(fn).join('\n') + '\nreturn sync;')(
     DB, fetch, { onLine: true }, {}, () => 'x', nix, nix, nix, nix, nix);
-  return { sync, pakete, offen: () => Object.values(DB.docs.log).filter((x) => x.dirty).length };
+  return { DB, sync, pakete, offen: () => Object.values(DB.docs.log).filter((x) => x.dirty).length };
 }
 
 (async () => {
@@ -39,4 +39,14 @@ function app(anzahl, serverRolle) {
   await a.sync();
   assert.deepStrictEqual(a.pakete, [500, 0], 'als „Nur lesen“ nichts mehr schicken');
   console.log('ok   sync: auf „Nur lesen“ gestellt, Einträge bleiben offen');
+
+  // „Alarm NICHT gesendet“ verschwindet erst, wenn der Server den Alarm angenommen hat
+  for (const [rolle, rest] of [['user', 0], ['read', 5]]) {
+    a = app(0, rolle);
+    a.DB.docs.einsatz = { e: { d: { alarmT: 5 }, f: { alarmT: 5 }, dirty: 5 } };
+    a.DB.meta.alarmNeu = 5;
+    await a.sync();
+    assert.strictEqual(a.DB.meta.alarmNeu, rest, rolle);
+  }
+  console.log('ok   sync: Alarm gilt erst als gesendet, wenn der Server ihn annimmt');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,5 +1,5 @@
 # Konfiguration und Datenbank nie ausliefern
-<FilesMatch "^(config\.php|config\.sample\.php)$">
+<FilesMatch "^(config\.php|config\.sample\.php|.*\.sqlite.*)$">
   Require all denied
 </FilesMatch>
 Options -Indexes

@@ -259,6 +259,7 @@ dialog h2 { font-size: 1.2rem; }
     <div id="board" style="display:grid;gap:32px">
       <div style="display:grid;gap:12px">
         <div id="alerts" style="display:grid;gap:8px"></div>
+        <div class="alert" id="tonHint" hidden>Der Warnton ist aus. <button class="link" id="tonAn">Ton einschalten</button></div>
         <div class="rolehint" id="roHint" hidden>Nur lesen: Du siehst alles, kannst aber nichts eintragen.</div>
         <div class="meta">
           <label for="rt">Rettungstrupp
@@ -459,7 +460,12 @@ dialog h2 { font-size: 1.2rem; }
   var idb = null, kanal = window.BroadcastChannel ? new BroadcastChannel(LS) : null;
   function persist() {
     if (kanal) try { kanal.postMessage(DB); } catch (e) {}
-    if (!idb) { try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; } catch (e) { storageOk = false; } return; }
+    if (!idb) {
+      do {
+        try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; return; } catch (e) { storageOk = false; }
+      } while (platzSchaffen());
+      return;
+    }
     try {
       var tx = idb.transaction("kv", "readwrite");
       tx.objectStore("kv").put(DB, LS);
@@ -478,6 +484,22 @@ dialog h2 { font-size: 1.2rem; }
         g.onerror = function () { fertig(); };
       } catch (e) { fertig(); }
     };
+  }
+  // Speicher voll: Protokoll und Druckmeldungen der ältesten beendeten Einsätze vom Gerät nehmen.
+  // Nur was schon am Server liegt. Einsätze und Trupps bleiben, damit die Statistik stimmt.
+  function platzSchaffen() {
+    if (!DB.meta.token) return false;
+    var je = {}, es = DB.docs.einsatz || {};
+    ["log", "report"].forEach(function (c) {
+      for (var i in DB.docs[c]) {
+        var x = DB.docs[c][i], id = x.d.einsatzId, e = es[id];
+        if (!x.dirty && e && e.d.closed && !e.dirty) (je[id] = je[id] || []).push([c, i]);
+      }
+    });
+    var alt = Object.keys(je).sort(function (a, b) { return es[a].d.start - es[b].d.start; });
+    alt.slice(0, Math.ceil(alt.length / 5)).forEach(function (id) { je[id].forEach(function (k) { delete DB.docs[k[0]][k[1]]; }); });
+    if (alt.length) DB.meta.gekuerzt = true;
+    return alt.length > 0;
   }
   function clock() { DB.meta.clock = Math.max(Date.now(), DB.meta.clock + 1); return DB.meta.clock; }
   function uid() { return DB.meta.device + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
@@ -508,9 +530,9 @@ dialog h2 { font-size: 1.2rem; }
   }
 
   /* ---------- Fachliche Sicht ---------- */
-  function offene() { return all("einsatz").filter(function (e) { return !e.closed; }).sort(function (a, b) { return b.start - a.start; }); }
-  // Auf diesem Gerät begonnener oder gewählter Einsatz, solange er offen ist, sonst der neueste
-  function cur() { var o = offene(); return o.filter(function (e) { return e.id === DB.meta.einsatz; })[0] || o[0] || null; }
+  function offeneEinsaetze() { return all("einsatz").filter(function (e) { return !e.closed; }).sort(function (a, b) { return b.start - a.start; }); }
+  // Das Gerät bleibt bei seinem Einsatz, auch wenn auf einem anderen ein neuer beginnt
+  function cur() { var o = offeneEinsaetze(); return o.filter(function (e) { return e.id === DB.meta.einsatzSel; })[0] || o[0] || null; }
   function cfg() { var c = get("config", "main") || {}; return { stdZeit: c.stdZeit || 30, vorlagen: c.funkVorlagen || VORLAGEN }; }
   var STATUS = { ok: "Einsatzbereit", verletzt: "Verletzt", untersuchung: "Untersuchung fehlt" };
   function heute() { var d = new Date(); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); }
@@ -545,8 +567,8 @@ dialog h2 { font-size: 1.2rem; }
     if (t.status !== "laeuft") return { k: t.status, rank: 9, text: "" };
     var el = now - t.start, plan = t.planMin * MIN;
     if (t.notfall) return { k: "notfall", rank: 0, text: "Notfall" };
-    if (el >= plan) return { k: "ueber", rank: 1, text: "Schon " + t.planMin + " min drinnen" };
-    if (t.noContact) return { k: "kontakt", rank: 2, text: "Kein Kontakt" };
+    if (t.noContact) return { k: "kontakt", rank: 1, text: "Kein Kontakt" };
+    if (el >= plan) return { k: "ueber", rank: 2, text: "Schon " + t.planMin + " min drinnen" };
     for (var i = 0; i < MS.length; i++) if (!t.ms[i] && el >= plan * MS[i].f) return { k: "abfrage", rank: 3, text: "Druck " + MS[i].label + " abfragen", ms: i };
     return { k: "ok", rank: 4, text: "Im Einsatz" };
   }
@@ -558,8 +580,16 @@ dialog h2 { font-size: 1.2rem; }
 
   /* ---------- Alarm an alle Geräte ---------- */
   var GRUENDE = ["Person verletzt", "Atemschutznotfall", "Alle Trupps zurück", "Gefahr: Einsturz oder Durchzündung"];
-  // Neuester Alarm aus allen offenen Einsätzen, wie alarm_status am Webserver
-  function alarmAktiv() { return offene().filter(function (e) { return e.alarmT && !e.alarmEnde; }).sort(function (a, b) { return b.alarmT - a.alarmT; })[0] || null; }
+  // Laufende Alarme aus allen offenen Einsätzen, neuester zuerst, auch wenn gerade ein anderer Einsatz angezeigt wird
+  function alarme() { return offeneEinsaetze().filter(function (e) { return e.alarmT && !e.alarmEnde; }).sort(function (a, b) { return b.alarmT - a.alarmT; }); }
+  function gesehen(t) { return (DB.meta.gesehen || []).indexOf(t) >= 0; }
+  function merkeGesehen(t) { DB.meta.gesehen = (DB.meta.gesehen || []).concat(t).slice(-20); persist(); }
+  // Eigener Alarm noch nicht am Server: "laeuft" = wird gerade gesendet, "fehlt" = nicht angekommen, sonst ""
+  function alarmSendung(now) {
+    var a = alarme().filter(function (e) { return e.alarmT === DB.meta.alarmNeu; })[0];
+    if (!a) return "";
+    return !DB.meta.token || syncErr || !navigator.onLine || now - a.alarmT > 5000 ? "fehlt" : "laeuft";
+  }
   // Nur Konten mit „Alarm“ bekommen ihn; ohne Konto (nur dieses Gerät) immer.
   // Älterer Webserver ohne Alarm-Freigabe: alle Konten außer „Nur lesen“.
   function bekommtAlarm() {
@@ -568,7 +598,7 @@ dialog h2 { font-size: 1.2rem; }
     if (serverAlt(3) || u.alarm === undefined) return u.role !== "read";
     return !!u.alarm;
   }
-  function alarmOffen() { var a = alarmAktiv(); return a && bekommtAlarm() && DB.meta.alarmAck !== a.alarmT ? a : null; }
+  function alarmOffen() { return bekommtAlarm() && alarme().filter(function (e) { return !gesehen(e.alarmT); })[0] || null; }
   var lastSirene = 0;
   // Sirenenton (sirene.wav, nahtlose Schleife) läuft, bis der Alarm gesehen oder beendet ist
   var sirBuf = null, sirQuelle = null;
@@ -602,9 +632,9 @@ dialog h2 { font-size: 1.2rem; }
   function alarmZeigen(now) {
     var a = alarmOffen(), ov = $("alarmOv");
     if (!a) { sireneStop(); if (ov.open) ov.close(); return; }
+    $("aoText").textContent = a.alarmText || "Alarm";
+    $("aoWer").textContent = hm(a.alarmT) + " Uhr" + (a.alarmBy ? " · ausgelöst von " + a.alarmBy : "");
     if (!ov.open) {
-      $("aoText").textContent = a.alarmText || "Alarm";
-      $("aoWer").textContent = hm(a.alarmT) + " Uhr" + (a.alarmBy ? " · ausgelöst von " + a.alarmBy : "");
       try { ov.showModal(); } catch (e) { ov.setAttribute("open", ""); } keepAwake(true);
     }
     if (now - lastSirene >= 1200 && !(bgStatus && bgStatus.running)) { lastSirene = now; sirene(); }
@@ -631,8 +661,7 @@ dialog h2 { font-size: 1.2rem; }
     return BG.status().then(function (st) {
       bgStatus = st;
       // Am Sperrbildschirm „Gesehen“ getippt: hier nicht nochmal alarmieren
-      var a = alarmAktiv();
-      if (st.ackT && a && a.alarmT === st.ackT && DB.meta.alarmAck !== st.ackT) { DB.meta.alarmAck = st.ackT; persist(); log("Alarm", "Gesehen (Sperrbildschirm)", { einsatzId: a.id }); }
+      if (st.ackT && !gesehen(st.ackT)) { DB.meta.ackLog = st.ackT; merkeGesehen(st.ackT); }
       bgZeigen();
     }, function () {});
   }
@@ -699,7 +728,7 @@ dialog h2 { font-size: 1.2rem; }
     var fe = get("einsatz", ausSel), rows = [];
     trupps(fe).filter(eingesetzt).forEach(function (t) {
       var w = t.restWerte || letzteWerte(t);
-      t.traeger.forEach(function (x, i) { rows.push({ t: t, i: i, name: x.name, rest: w[i], ok: !!t["fl" + i], drin: t.status === "laeuft" }); });
+      t.traeger.forEach(function (x, i) { rows.push({ t: t, i: i, name: x.name, rest: w[i], ok: !!t["fl" + i], drin: t.status === "laeuft" && !fe.closed }); });
     });
     rows.sort(function (a, b) { return (a.ok - b.ok) || a.name.localeCompare(b.name, "de"); });
     var nOk = rows.filter(function (r) { return r.ok; }).length;
@@ -730,7 +759,7 @@ dialog h2 { font-size: 1.2rem; }
       if (e.uebung) nU++; else nE++;
       var hier = {};
       ts.forEach(function (t) {
-        var m = truppMin(t, now);
+        var m = truppMin(t, e.closed ? e.closedAt : now); // nie zurückgemeldet: bis Einsatzende
         t.traeger.forEach(function (x) {
           var k = String(x.name).toLowerCase(), r = map[k] || (map[k] = { name: x.name, e: 0, u: 0, me: 0, mu: 0 });
           if (!hier[k]) { hier[k] = 1; if (e.uebung) r.u++; else r.e++; }
@@ -773,7 +802,7 @@ dialog h2 { font-size: 1.2rem; }
       : '<div class="ppl">' + t.traeger.map(function (x, i) { return "<span>" + esc(x.name) + " <b>" + esc(w[i]) + "</b></span>"; }).join("") + '<span class="small">bar' + (lr ? " · " + esc(lr.label) + " " + hm(lr.t) : "") + "</span></div>";
     h += '<div class="row"><button class="b' + (L.k === "abfrage" || L.k === "kontakt" ? " pri" : "") + '" data-a="druck">' + (L.k === "abfrage" ? "Druck " + MS[L.ms].label : "Druck") + '</button><button class="b" data-a="zurueck">Innenangriff beendet</button><button class="b" data-a="funk">Funk</button></div>';
     h += '<details class="more"><summary>Mehr</summary><div class="row">';
-    if (L.k === "abfrage") h += '<button class="b" data-a="kontakt">Keine Antwort</button>';
+    if (L.k === "abfrage" || L.k === "ueber") h += '<button class="b" data-a="kontakt">Keine Antwort</button>';
     h += '<button class="b" data-a="plus">Start −1 min</button><button class="b" data-a="minus">Start +1 min</button></div></details>';
     return h + "</article>";
   }
@@ -782,6 +811,10 @@ dialog h2 { font-size: 1.2rem; }
     var now = Date.now(), offen = [];
     document.querySelectorAll("details.more[open]").forEach(function (d) { var a = d.closest("[data-id]"); if (a) offen.push(a.dataset.id); });
     E = cur();
+    if (E && DB.meta.einsatzSel !== E.id) { DB.meta.einsatzSel = E.id; persist(); }
+    // Am Sperrbildschirm gesehen, bevor der Alarm hier abgeglichen war: Eintrag nachholen
+    var gl = DB.meta.ackLog && alarme().filter(function (e) { return e.alarmT === DB.meta.ackLog; })[0];
+    if (gl) { DB.meta.ackLog = 0; log("Alarm", "Gesehen (Sperrbildschirm)", { einsatzId: gl.id }); }
     document.body.classList.toggle("ro", !darf()); $("roHint").hidden = darf();
     $("sStd").disabled = !darf(); $("rt").disabled = !darf();
     $("startBox").hidden = !!E; $("board").hidden = !E; $("setEinsatz").hidden = !E;
@@ -849,15 +882,17 @@ dialog h2 { font-size: 1.2rem; }
     if (!$("viewAus").hidden) renderAus();
 
     var a = [];
-    var al = bekommtAlarm() ? alarmAktiv() : null;
-    if (al) a.push('<div class="alert alarm"><span>ALARM ' + hm(al.alarmT) + ": " + esc(al.alarmText || "Alarm") + (al.alarmBy ? " · " + esc(al.alarmBy) : "") + "</span>" + (darf() ? '<button class="link" data-al="ende">Alarm beenden</button>' : "") + "</div>");
-    if (E) offene().forEach(function (e) {
+    var sendung = alarmSendung(now);
+    if (sendung === "fehlt") a.push('<div class="alert alarm" role="alert"><b>Alarm NICHT gesendet! Sofort über Funk weitergeben.</b></div>');
+    else if (sendung) a.push('<div class="alert">Alarm wird gesendet …</div>');
+    if (bekommtAlarm()) alarme().forEach(function (al) { a.push('<div class="alert alarm"><span>ALARM ' + hm(al.alarmT) + ": " + esc(al.alarmText || "Alarm") + (al.alarmBy ? " · " + esc(al.alarmBy) : "") + (al.id !== E.id ? " · Einsatz " + esc(al.name || "ohne Bezeichnung") : "") + "</span>" + (darf() ? '<button class="link" data-al="' + esc(al.id) + '">Alarm beenden</button>' : "") + "</div>"); });
+    $("btnAlarm").hidden = !!(E && E.alarmT && !E.alarmEnde) || !darf() || !bekommtAlarm();
+    offeneEinsaetze().forEach(function (e) {
       if (e.id === E.id) return;
       var n = trupps(e).filter(function (t) { return t.status === "laeuft"; }).length;
-      a.push('<div class="alert"><span>Noch ein Einsatz offen: ' + esc(e.name || "ohne Bezeichnung") + ", " + hm(e.start) + " Uhr" + (n ? ", " + n + " Trupp(s) unter Atemschutz. Warnungen dafür kommen hier nicht" : "") + '.</span> <button class="link" data-wechsel="' + esc(e.id) + '">Anzeigen</button></div>');
+      a.push('<div class="alert">Es läuft noch ein Einsatz: ' + esc(e.name || "ohne Bezeichnung") + " (seit " + hm(e.start) + ", " + n + (n === 1 ? " Trupp" : " Trupps") + ' drin). Er wird hier nicht überwacht. <button class="link" data-einsatz="' + esc(e.id) + '">Anzeigen</button></div>');
     });
-    $("btnAlarm").hidden = !!(E && E.alarmT && !E.alarmEnde) || !darf() || !bekommtAlarm();
-    alle.forEach(function (t) { if (t.status === "laeuft" && !t.notfall && lage(t, now).k === "ueber") a.push('<div class="alert">' + esc(t.name) + " ist schon " + esc(t.planMin) + " min drinnen.</div>"); });
+    alle.forEach(function (t) { if (t.status === "laeuft" && !t.notfall && now - t.start >= t.planMin * MIN) a.push('<div class="alert">' + esc(t.name) + " ist schon " + esc(t.planMin) + " min drinnen.</div>"); });
     if (alle.some(function (t) { return t.notfall && t.status === "laeuft"; })) a.push('<div class="alert">Notfall gemeldet. Rettungstrupp einsetzen.</div>');
     if (aktiv.length && E.rettung !== "bereit" && E.rettung !== "anfahrt") a.push('<div class="alert">Kein Rettungstrupp gemeldet.</div>');
     alle.forEach(function (t) {
@@ -891,7 +926,7 @@ dialog h2 { font-size: 1.2rem; }
     }
     $("logList").innerHTML = logsOf(logSel).reverse().map(function (l) {
       return "<div><time>" + hms(l.t) + "</time><p>" + (l.funk ? "<em>Funk</em>" : "") + esc(l.msg) + (l.who || l.by ? " <span>· " + esc([l.who, l.by].filter(Boolean).join(" · ")) + "</span>" : "") + "</p></div>";
-    }).join("") || '<p class="empty">Noch keine Einträge.</p>';
+    }).join("") || '<p class="empty">' + (DB.meta.gekuerzt && !istAktuell ? "Auf diesem Gerät nicht mehr gespeichert. Der Server hat das Protokoll noch, es steht in der Datensicherung." : "Noch keine Einträge.") + "</p>";
   }
 
   function tick() {
@@ -914,6 +949,9 @@ dialog h2 { font-size: 1.2rem; }
       el.querySelector('[data-f="sub"]').textContent = (used >= plan ? "seit " + mmss(used - plan) + " über " + t.planMin + " min" : "Warnung bei " + t.planMin + " min") + (nx && nx.in > 0 ? " · " + nx.label + " in " + mmss(nx.in) : "");
       el.querySelector('[data-f="bar"]').style.width = Math.min(100, used / (plan * 1.5) * 100) + "%";
     });
+    // Nach einem Neustart spielen Browser erst nach einer Berührung wieder Töne ab
+    $("tonHint").hidden = !drin || !darf() || (soundOn && !!audio && audio.state === "running");
+    sig.push(alarmSendung(now));
     var s = sig.join("|");
     if (lastSig && s !== lastSig) { render(); return; }
     lastSig = s;
@@ -997,7 +1035,11 @@ dialog h2 { font-size: 1.2rem; }
         })
         .then(function (j) {
           // Von „Nur lesen“-Konten nimmt der Server nichts an: dann bleibt es als offen markiert
-          if (!(j.user && j.user.role === "read")) teil.forEach(function (p) { if (p.x.dirty === p.v) delete p.x.dirty; });
+          if (!(j.user && j.user.role === "read")) teil.forEach(function (p) {
+            if (p.x.dirty === p.v) delete p.x.dirty;
+            // Nur wenn der Alarm schon in dieser Übertragung war, nicht wenn er erst währenddessen ausgelöst wurde
+            if (p.c === "einsatz" && p.x.d.alarmT === DB.meta.alarmNeu && p.x.f.alarmT <= p.v) DB.meta.alarmNeu = 0;
+          });
           j.docs.forEach(function (r) { if (merge(r)) changed = true; });
           DB.meta.seq = j.seq; apiMerken(j);
           if (j.user && JSON.stringify(j.user) !== JSON.stringify(DB.meta.user)) { DB.meta.user = j.user; changed = true; }
@@ -1113,13 +1155,19 @@ dialog h2 { font-size: 1.2rem; }
     d.children[1].value = druck != null ? druck : 300;
     $("dTraeger").appendChild(d);
   }
+  // Nächste freie Nummer; entfernte zählen mit, sonst mischt sich deren Protokoll dazu
+  function neuerName() {
+    var col = DB.docs.trupp || {}, max = 0;
+    for (var i in col) { var m = col[i].d.einsatzId === E.id && /^Trupp (\d+)$/.exec(col[i].d.name); if (m) max = Math.max(max, +m[1]); }
+    return "Trupp " + (max + 1);
+  }
   // vorlage: Werte für einen neuen Trupp (wieder entsenden, Rettungstrupp)
   var dlgRt = false;
   function truppDlg(t, vorlage) {
     editId = t ? t.id : null; dlgRt = !!(vorlage && vorlage.rt);
     var v = t || vorlage || {};
     $("dtTitle").textContent = t ? "Trupp bearbeiten" : dlgRt ? "Rettungstrupp anlegen" : vorlage ? "Trupp wieder entsenden" : "Trupp vorbereiten";
-    $("dName").value = v.name || "Trupp " + (trupps(E).filter(function (x) { return !x.rt; }).length + 1);
+    $("dName").value = v.name || neuerName();
     $("dTraeger").innerHTML = "";
     (v.traeger || [{}, {}, {}]).forEach(function (x) { traegerRow(x.name, x.druck); });
     $("dPlan").value = v.planMin || cfg().stdZeit; $("dZiel").value = v.ziel || ""; $("dErr").textContent = "";
@@ -1161,6 +1209,7 @@ dialog h2 { font-size: 1.2rem; }
       put("trupp", t.id, { status: "laeuft", start: now, ms0: false, ms1: false, noContact: false, notfall: false });
       put("report", uid(), { truppId: t.id, einsatzId: E.id, t: now, label: "Start", werte: startWerte(t) });
       log(t.name, "Zeit gestartet: " + werteText(t, startWerte(t)));
+      if (t.rt) { put("einsatz", E.id, { rettung: "offen" }); log("Rettungstrupp", "Eingesetzt, neuer Rettungstrupp nötig"); }
     } else if (a === "vor") {
       var bereit = trupps(E).filter(function (x) { return x.status === "bereit"; });
       put("trupp", t.id, { order: (bereit[0] ? bereit[0].order : 0) - 1 });
@@ -1238,7 +1287,7 @@ dialog h2 { font-size: 1.2rem; }
     var id = uid();
     var ueb = $("startUebung").checked;
     put("einsatz", id, { name: $("startName").value.trim(), start: Date.now(), rettung: "offen", closed: false, uebung: ueb });
-    E = get("einsatz", id); log("Einsatz", "Überwachung begonnen" + (ueb ? " (Übung)" : "")); $("startUebung").checked = false; $("startName").value = ""; DB.meta.einsatz = logSel = id; persist(); render();
+    DB.meta.einsatzSel = id; E = get("einsatz", id); log("Einsatz", "Überwachung begonnen" + (ueb ? " (Übung)" : "")); $("startUebung").checked = false; $("startName").value = ""; logSel = id; render();
   });
   $("btnEnde").addEventListener("click", function () {
     var id = E.id, drin = trupps(E).filter(function (t) { return t.status === "laeuft"; }).length;
@@ -1284,22 +1333,21 @@ dialog h2 { font-size: 1.2rem; }
     if (!E) return;
     var now = Date.now(), wer = DB.meta.user ? DB.meta.user.name : "";
     put("einsatz", E.id, { alarmT: now, alarmText: txt, alarmBy: wer, alarmEnde: 0 });
-    DB.meta.alarmAck = now; persist(); // beim Auslösenden nicht schreien
+    DB.meta.alarmNeu = now; merkeGesehen(now); // beim Auslösenden nicht schreien
     if (BG) BG.ack({ t: now }).catch(function () {});
     log("ALARM", txt); $("dlgAlarm").close(); sync(); render();
   });
   $("alarmOv").addEventListener("cancel", function (e) { e.preventDefault(); }); // nur mit „Gesehen“ schließen
   $("aoOk").addEventListener("click", function () {
-    var a = alarmOffen(); if (a) { DB.meta.alarmAck = a.alarmT; persist(); log("Alarm", "Gesehen", { einsatzId: a.id }); if (BG) BG.ack({ t: a.alarmT }).catch(function () {}); }
+    var a = alarmOffen(); if (a) { merkeGesehen(a.alarmT); log("Alarm", "Gesehen", { einsatzId: a.id }); if (BG) BG.ack({ t: a.alarmT }).catch(function () {}); }
     sireneStop(); if ($("alarmOv").open) $("alarmOv").close(); render();
   });
   $("alerts").addEventListener("click", function (e) {
-    var w = e.target.closest("[data-wechsel]");
-    if (w) { DB.meta.einsatz = logSel = w.dataset.wechsel; persist(); render(); return; }
-    if (!e.target.closest('[data-al="ende"]')) return;
-    var al = alarmAktiv(); if (!al) return;
+    var w = e.target.closest("[data-einsatz]");
+    if (w) { DB.meta.einsatzSel = logSel = w.dataset.einsatz; persist(); render(); return; }
+    var b = e.target.closest("[data-al]"); if (!b) return;
     confirmDlg("Alarm beenden?", "Der Alarm wird auf allen Geräten beendet.", "Beenden", function () {
-      put("einsatz", al.id, { alarmEnde: Date.now() }); log("Alarm", "Beendet", { einsatzId: al.id }); render();
+      put("einsatz", b.dataset.al, { alarmEnde: Date.now() }); log("Alarm", "Beendet", { einsatzId: b.dataset.al }); render();
     });
   });
   $("aEinsatz").addEventListener("change", function () { ausSel = this.value; renderAus(); });
@@ -1321,16 +1369,25 @@ dialog h2 { font-size: 1.2rem; }
     herunterladen("atemschutz-statistik-" + j + ".csv", csv, "text/csv;charset=utf-8"); $("aMsg").textContent = "Datei heruntergeladen.";
   });
   var SAMMLUNGEN = ["einsatz", "trupp", "report", "log", "person", "config"];
+  // Sind alte Protokolle nicht mehr am Gerät, kommt der ganze Stand vom Server dazu
+  function serverStand(docs, since) {
+    return api("sync", { since: since, push: [] }).then(function (j) {
+      j.docs.forEach(function (r) { if (docs[r.c] && !docs[r.c][r.i]) docs[r.c][r.i] = { d: r.d, f: r.f }; });
+      return j.more ? serverStand(docs, j.seq) : docs;
+    });
+  }
   $("bkSave").addEventListener("click", function () {
+    if (CAP) { $("bkMsg").textContent = "In der App ist Herunterladen nicht möglich. Öffne die Webseite im Browser und lade die Sicherung dort herunter. Sie enthält dieselben Daten."; return; }
     var out = { format: "atemschutz-sicherung", version: 1, erstellt: new Date().toISOString(), docs: {} };
     SAMMLUNGEN.forEach(function (c) {
       var col = DB.docs[c] || {}; out.docs[c] = {};
       for (var i in col) out.docs[c][i] = { d: col[i].d, f: col[i].f };
     });
-    var txt = JSON.stringify(out);
-    if (CAP) { $("bkMsg").textContent = "In der App ist Herunterladen nicht möglich. Öffne die Webseite im Browser und lade die Sicherung dort herunter. Sie enthält dieselben Daten."; return; }
-    herunterladen("atemschutz-sicherung-" + heute() + ".json", txt, "application/json");
-    $("bkMsg").textContent = "Sicherung heruntergeladen. Gut aufheben, sie enthält Namen und Einsatzdaten.";
+    $("bkMsg").textContent = "Sicherung wird erstellt …";
+    (DB.meta.gekuerzt ? serverStand(out.docs, 0) : Promise.resolve()).then(function () {
+      herunterladen("atemschutz-sicherung-" + heute() + ".json", JSON.stringify(out), "application/json");
+      $("bkMsg").textContent = "Sicherung heruntergeladen. Gut aufheben, sie enthält Namen und Einsatzdaten.";
+    }, function (e) { $("bkMsg").textContent = "Keine Sicherung erstellt. Ältere Protokolle liegen nur am Server: " + e.message; });
   });
   $("bkLoad").addEventListener("change", function () {
     var f = this.files && this.files[0], inp = this; if (!f) return;
@@ -1360,11 +1417,14 @@ dialog h2 { font-size: 1.2rem; }
     put("einsatz", E.id, { uebung: this.checked }); log("Einsatz", this.checked ? "Als Übung markiert" : "Als Einsatz markiert (keine Übung)"); render();
   });
   $("rt").addEventListener("change", function () { put("einsatz", E.id, { rettung: this.value }); log("Rettungstrupp", this.options[this.selectedIndex].text); render(); });
-  $("btnTon").addEventListener("click", function () {
-    soundOn = !soundOn;
-    if (soundOn) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); beep(1); } catch (e) { soundOn = false; } }
-    this.textContent = soundOn ? "Ton aus" : "Ton ein";
-  });
+  function tonSetzen(an, probe) {
+    soundOn = an;
+    if (an) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (probe) beep(1); } catch (e) { soundOn = false; } }
+    $("btnTon").textContent = soundOn ? "Ton aus" : "Ton ein";
+  }
+  function tonKlick(an) { tonSetzen(an, true); DB.meta.ton = soundOn; persist(); tick(); }
+  $("btnTon").addEventListener("click", function () { tonKlick(!soundOn); });
+  $("tonAn").addEventListener("click", function () { tonKlick(true); });
   $("dAddT").addEventListener("click", function () { traegerRow(); });
   function personAnlegen() { var i = $("sNeu"), n = i.value.trim(); if (n) { addPerson(n); i.value = ""; render(); } i.focus(); }
   $("sNeuBtn").addEventListener("click", personAnlegen);
@@ -1460,7 +1520,7 @@ dialog h2 { font-size: 1.2rem; }
     if (regModus && !$("lCode").value.trim()) { $("lErr").textContent = "Einladungscode eintragen."; return; }
     $("lBtn").disabled = true; $("lErr").textContent = "";
     api(setupModus ? "setup" : regModus ? "register" : "login", { name: name, password: pw, code: $("lCode").value }, url).then(function (j) {
-      DB.meta.seq = 0; // von vorn abgleichen, der Server kann neu aufgesetzt sein
+      DB.meta.seq = 0; // alles neu holen: der Server kann unter gleicher Adresse neu aufgesetzt sein
       if (!eigen) DB.meta.server = url;
       DB.meta.token = j.token; DB.meta.user = j.user; DB.meta.lokal = false; syncErr = "";
       $("lPass").value = ""; $("lPass2").value = ""; $("lCode").value = ""; regModus = false;
@@ -1562,6 +1622,7 @@ dialog h2 { font-size: 1.2rem; }
   $("appVersion").textContent = "Version " + (APP_VERSION.indexOf("__") === 0 ? "Entwicklung" : APP_VERSION);
   laden(function () {
     persist();
+    tonSetzen(!!DB.meta.ton);
     show("tafel");
     render();
     bgPruefen();

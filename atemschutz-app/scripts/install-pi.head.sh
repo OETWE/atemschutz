@@ -12,7 +12,7 @@ if [ "${SKIP_APT:-0}" != "1" ]; then
   echo "== Pakete installieren (Apache, PHP, SQLite) =="
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -y -q apache2 libapache2-mod-php php-sqlite3
+  apt-get install -y -q apache2 libapache2-mod-php php-sqlite3 php-mbstring
   # .htaccess im App-Ordner erlauben (schützt config.php und die Datenbank)
   cat > /etc/apache2/conf-available/atemschutz.conf <<CONF
 <Directory ${ZIEL}>

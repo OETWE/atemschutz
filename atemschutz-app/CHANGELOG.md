@@ -2,19 +2,28 @@
 
 ## Nächste Version
 
+**Sicherheit im Einsatz**
+- Kommt „Alarm an alle“ nicht beim Server an, steht groß „Alarm NICHT gesendet! Sofort über Funk weitergeben.“
+- „Kein Kontakt“ bleibt auch nach Ablauf der Warnzeit sichtbar, „Keine Antwort“ lässt sich dann noch melden.
+- Laufen zwei Einsätze gleichzeitig, bleibt jedes Gerät bei seinem und warnt vor dem anderen. Umschalten mit „Anzeigen“.
+- Wird der Rettungstrupp eingesetzt, meldet die Tafel wieder „Kein Rettungstrupp gemeldet“.
+- Der Warnton bleibt nach einem Neustart eingeschaltet. Ist er aus, während ein Trupp drin ist, steht ein Hinweis auf der Tafel.
+
+**Behoben**
+- Nach einem neu aufgesetzten Server mit gleicher Adresse holen die Geräte nach dem Anmelden wieder alle Daten.
+- Statistik und Füllliste stimmen auch, wenn ein Einsatz mit laufendem Trupp beendet wurde.
+- Neue Trupps bekommen nach dem Entfernen keinen doppelten Namen mehr.
+- Ist der Speicher am Gerät voll (nur bei sehr alten Browsern ohne IndexedDB), werden die ältesten schon übertragenen Protokolle dort entfernt. Am Server und in der Datensicherung bleiben sie.
+- Die Datenbank ist auch dann gesperrt, wenn `data/.htaccess` fehlt. Eingaben anderer Konten werden sicher angezeigt.
+
 **Feedback beim Einsatzende**
 - Beim Beenden eines Einsatzes gibt es ein freies Feld für Feedback. Es steht mit Uhrzeit und Namen im Protokoll.
-
-**Mehrere Einsätze gleichzeitig**
-- Sind zwei Einsätze offen, steht das jetzt als rote Warnung auf der Tafel, mit „Anzeigen“ zum Umschalten. Das Gerät bleibt bei dem Einsatz, den es begonnen oder gewählt hat. Vorher verschwanden die Trupps des älteren Einsatzes von der Tafel.
-- Ein Alarm kommt auf allen Geräten an, egal welchen Einsatz sie gerade anzeigen.
 
 **Datensicherung und Abgleich**
 - Sicherung einspielen füllt jetzt auch einen neuen, leeren Server, wenn das Gerät die Daten schon hat.
 - Große Datenmengen werden in Paketen übertragen.
 - Wird ein Konto auf „Nur lesen“ gestellt, bleiben noch nicht übertragene Einträge als offen sichtbar.
 - Auswertung öffnet auch nach Jahren an Einsätzen schnell.
-
 
 **Sicherheit und Speicher**
 - Eingeschleuster Code in Trupp- oder Einsatzdaten wird nicht mehr ausgeführt, sondern nur als Text angezeigt.
@@ -24,6 +33,8 @@
 - Installer für Raspberry Pi und CasaOS: kein veralteter „Zugangscode“ mehr, der Selbsttest meldet bei Erfolg wieder 200.
 - Nach 5 falschen Passwörtern (oder Einladungscodes) ist das Konto 10 Minuten gesperrt. Schon angemeldete Geräte arbeiten weiter. Ein neuer Einladungscode vom Administrator hebt die Sperre sofort auf (setzt aber das Passwort zurück und meldet die Person auf allen Geräten ab).
 - Webserver stabiler, wenn viele Geräte gleichzeitig abgleichen: kein gelegentlicher „Datenbankfehler“ mehr bei SQLite, und weniger Arbeit pro Anfrage.
+
+**Webserver:** alle Dateien aktualisieren, auch `api.php` und `.htaccess`.
 
 ## 1.2.0
 
