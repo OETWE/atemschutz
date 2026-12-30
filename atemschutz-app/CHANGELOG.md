@@ -3,6 +3,8 @@
 ## Nächste Version
 
 **Neu**
+- Atemschutz-Leistungstest (ASLT): eigener Bereich mit Zeitnehmung für die 5 Stationen, auch für mehrere Personen gleichzeitig. Zeigt Restzeit, Erholung und Gesamtzeit (höchstens 14:30), dazu Luftverbrauch, Beurteilung und Wiederholung.
+- „ASLT bis“ bei jedem Geräteträger, nach bestandenem Test automatisch ein Jahr. Erscheint bei den Fristen. Wer mehr als 3 Monate drüber ist, kann nicht eingeteilt werden.
 - Beendete Einsätze und Übungen lassen sich löschen: unter Protokoll auswählen, dann „Einsatz löschen“ bzw. „Übung löschen“. Nur für Administratoren. Gilt für alle Geräte, den Server und die Statistik.
 
 **Sicherheit im Einsatz**
@@ -19,7 +21,7 @@
 - Ist der Speicher am Gerät voll, werden die ältesten schon übertragenen Protokolle dort entfernt. Am Server und in der Datensicherung bleiben sie.
 - Die Datenbank ist auch dann gesperrt, wenn `data/.htaccess` fehlt. Eingaben anderer Konten werden sicher angezeigt.
 
-**Webserver:** `index.html` und `.htaccess` aktualisieren.
+**Webserver:** `index.html`, `api.php` und `.htaccess` aktualisieren. Für den ASLT ist die neue `api.php` nötig.
 
 ## 1.2.0
 

@@ -25,4 +25,15 @@ assert(!merge(doc({ name: "gleich" }, 10)));
 assert(merge(doc({ name: "neu" }, 11)));
 assert.deepEqual(DB.docs.trupp["1"].d, { name: "neu", ziel: "Keller" });
 assert.equal(DB.meta.clock, 11);
+// ASLT: Station, Erholung bis zum Ablauf, Überziehen
+const aslt = new Function(/var ASLT = \[[\s\S]*?\];/.exec(html)[0] + /var ASLT_MAX.*/.exec(html)[0] + hole("asltLage") + "return { lage: asltLage, liste: ASLT, max: ASLT_MAX };")();
+assert.equal(aslt.liste.reduce((a, s) => a + s.ms, 0), aslt.max);
+const T = 1000000, k = (o, sek) => { const L = aslt.lage(Object.assign({ start: T }, o), T + sek * 1000); return L.k + (L.st + 1) + ":" + L.rest / 1000; };
+assert.equal(k({}, 0), "station1:240");
+assert.equal(k({}, 240), "station1:0");
+assert.equal(k({}, 241), "ueber1:-1");
+assert.equal(k({ z0: T + 200000 }, 239), "pause2:1");
+assert.equal(k({ z0: T + 200000 }, 240), "station2:210");
+assert.equal(k({ z0: T + 250000 }, 251), "station2:209", "nach Überziehen beginnt die nächste sofort");
+assert.equal(k({ z0: T + 1, z1: T + 2, z2: T + 3, z3: T + 4, z4: T + 860000 }, 860), "erholung6:300");
 console.log("Logik in Ordnung.");
