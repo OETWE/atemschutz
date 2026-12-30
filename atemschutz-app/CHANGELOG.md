@@ -1,5 +1,23 @@
 # Was ist neu
 
+## Nächste Version
+
+**Sicherheit im Einsatz**
+- Kommt „Alarm an alle“ nicht beim Server an, steht groß „Alarm NICHT gesendet! Sofort über Funk weitergeben.“
+- „Kein Kontakt“ bleibt auch nach Ablauf der Warnzeit sichtbar, „Keine Antwort“ lässt sich dann noch melden.
+- Laufen zwei Einsätze gleichzeitig, bleibt jedes Gerät bei seinem und warnt vor dem anderen. Umschalten mit „Anzeigen“.
+- Wird der Rettungstrupp eingesetzt, meldet die Tafel wieder „Kein Rettungstrupp gemeldet“.
+- Der Warnton bleibt nach einem Neustart eingeschaltet. Ist er aus, während ein Trupp drin ist, steht ein Hinweis auf der Tafel.
+
+**Behoben**
+- Nach einem neu aufgesetzten Server mit gleicher Adresse holen die Geräte nach dem Anmelden wieder alle Daten.
+- Statistik und Füllliste stimmen auch, wenn ein Einsatz mit laufendem Trupp beendet wurde.
+- Neue Trupps bekommen nach dem Entfernen keinen doppelten Namen mehr.
+- Ist der Speicher am Gerät voll, werden die ältesten schon übertragenen Protokolle dort entfernt. Am Server und in der Datensicherung bleiben sie.
+- Die Datenbank ist auch dann gesperrt, wenn `data/.htaccess` fehlt. Eingaben anderer Konten werden sicher angezeigt.
+
+**Webserver:** `index.html` und `.htaccess` aktualisieren.
+
 ## 1.2.0
 
 **Tafel**
