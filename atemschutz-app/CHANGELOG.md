@@ -2,6 +2,9 @@
 
 ## Nächste Version
 
+**Neu**
+- Beendete Einsätze und Übungen lassen sich löschen: unter Protokoll auswählen, dann „Einsatz löschen“ bzw. „Übung löschen“. Nur für Administratoren. Gilt für alle Geräte, den Server und die Statistik.
+
 **Sicherheit im Einsatz**
 - Kommt „Alarm an alle“ nicht beim Server an, steht groß „Alarm NICHT gesendet! Sofort über Funk weitergeben.“
 - „Kein Kontakt“ bleibt auch nach Ablauf der Warnzeit sichtbar, „Keine Antwort“ lässt sich dann noch melden.

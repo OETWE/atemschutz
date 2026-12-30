@@ -284,7 +284,7 @@ dialog h2 { font-size: 1.2rem; }
       <div class="vorl" data-vorl="funkText"></div>
       <div class="funkrow"><input id="funkText" type="text" aria-label="Funkspruch" placeholder="Was wurde gefunkt?" enterkeyhint="send"><button class="b pri">Eintragen</button></div>
     </form>
-    <div class="row"><button class="b" id="btnCopy">Kopieren</button></div>
+    <div class="row"><button class="b" id="btnCopy">Kopieren</button><button class="b red" id="btnLoeschen" hidden></button></div>
     <span id="copyMsg" class="small" role="status"></span>
     <div class="log" id="logList"></div>
   </div>
@@ -480,10 +480,12 @@ dialog h2 { font-size: 1.2rem; }
   function darf() { return !(DB.meta.token && DB.meta.user && DB.meta.user.role === "read"); }
   function put(c, i, patch) {
     if (!darf()) return;
+    setze(c, i, patch); persist(); syncSoon();
+  }
+  function setze(c, i, patch) {
     var col = DB.docs[c] || (DB.docs[c] = {}), x = col[i] || (col[i] = { d: {}, f: {} }), ts = clock();
     for (var k in patch) { x.d[k] = patch[k]; x.f[k] = ts; }
     x.dirty = ts;
-    persist(); syncSoon();
   }
   function view(i, x) { var o = { id: i }; for (var k in x.d) o[k] = x.d[k]; return o; }
   function all(c) { var col = DB.docs[c] || {}, out = []; for (var i in col) if (!col[i].d.del) out.push(view(i, col[i])); return out; }
@@ -886,6 +888,9 @@ dialog h2 { font-size: 1.2rem; }
     }).join("") : '<option value="">Noch kein Einsatz</option>';
     $("logEinsatz").value = logSel;
     var istAktuell = E && logSel === E.id;
+    var le = get("einsatz", logSel);
+    $("btnLoeschen").hidden = !darfLoeschen() || !le || !le.closed;
+    $("btnLoeschen").textContent = le && le.uebung ? "Übung löschen" : "Einsatz löschen";
     $("funkForm").hidden = !istAktuell;
     if (istAktuell) {
       var fv = $("funkVon"), alt = fv.value;
@@ -1341,6 +1346,30 @@ dialog h2 { font-size: 1.2rem; }
       return j.more ? serverStand(docs, j.seq) : docs;
     });
   }
+  function darfLoeschen() { return !DB.meta.token || !!DB.meta.user && DB.meta.user.role === "admin"; }
+  // Leert alle Felder und markiert als gelöscht. Nur so kommt das Löschen auch bei den anderen Geräten an.
+  function loescheEinsatz(id, docs) {
+    ["log", "report", "trupp", "einsatz"].forEach(function (c) {
+      for (var i in docs[c]) {
+        var d = docs[c][i].d;
+        if (c === "einsatz" ? i !== id : d.einsatzId !== id) continue;
+        var leer = {}; for (var k in d) leer[k] = null;
+        leer.del = true; setze(c, i, leer);
+      }
+    });
+    persist(); syncSoon();
+  }
+  $("btnLoeschen").addEventListener("click", function () {
+    var e = get("einsatz", logSel); if (!e || !e.closed || !darfLoeschen()) return;
+    var art = e.uebung ? "Übung" : "Einsatz";
+    confirmDlg(art + " löschen?", (e.name || "Ohne Bezeichnung") + " vom " + datum(e.start) + ". Protokoll, Trupps und Drücke werden auf allen Geräten und am Server gelöscht und zählen nicht mehr in der Statistik. Das lässt sich nicht rückgängig machen.", "Endgültig löschen", function () {
+      var kopie = {}; SAMMLUNGEN.forEach(function (c) { kopie[c] = Object.assign({}, DB.docs[c]); });
+      $("copyMsg").textContent = "Wird gelöscht …";
+      (DB.meta.gekuerzt ? serverStand(kopie, 0) : Promise.resolve()).then(function () {
+        loescheEinsatz(e.id, kopie); render(); $("copyMsg").textContent = art + " gelöscht.";
+      }, function (f) { $("copyMsg").textContent = "Nicht gelöscht. Ein Teil liegt nur am Server: " + f.message; });
+    });
+  });
   $("bkSave").addEventListener("click", function () {
     if (CAP) { $("bkMsg").textContent = "In der App ist Herunterladen nicht möglich. Öffne die Webseite im Browser und lade die Sicherung dort herunter. Sie enthält dieselben Daten."; return; }
     var out = { format: "atemschutz-sicherung", version: 1, erstellt: new Date().toISOString(), docs: {} };
