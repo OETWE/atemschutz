@@ -2,6 +2,11 @@
 
 ## Nächste Version
 
+**Neu**
+- Atemschutz-Leistungstest (ASLT): eigener Bereich mit Zeitnehmung für die 5 Stationen, auch für mehrere Personen gleichzeitig. Zeigt Restzeit, Erholung und Gesamtzeit (höchstens 14:30), dazu Luftverbrauch, Beurteilung und Wiederholung.
+- „ASLT bis“ bei jedem Geräteträger, nach bestandenem Test automatisch ein Jahr. Erscheint bei den Fristen. Wer mehr als 3 Monate drüber ist, kann nicht eingeteilt werden.
+- Beendete Einsätze und Übungen lassen sich löschen: unter Protokoll auswählen, dann „Einsatz löschen“ bzw. „Übung löschen“. Nur für Administratoren. Gilt für alle Geräte, den Server und die Statistik.
+
 **Sicherheit im Einsatz**
 - Kommt „Alarm an alle“ nicht beim Server an, steht groß „Alarm NICHT gesendet! Sofort über Funk weitergeben.“
 - „Kein Kontakt“ bleibt auch nach Ablauf der Warnzeit sichtbar, „Keine Antwort“ lässt sich dann noch melden.
@@ -34,7 +39,7 @@
 - Nach 5 falschen Passwörtern (oder Einladungscodes) ist das Konto 10 Minuten gesperrt. Schon angemeldete Geräte arbeiten weiter. Ein neuer Einladungscode vom Administrator hebt die Sperre sofort auf (setzt aber das Passwort zurück und meldet die Person auf allen Geräten ab).
 - Webserver stabiler, wenn viele Geräte gleichzeitig abgleichen: kein gelegentlicher „Datenbankfehler“ mehr bei SQLite, und weniger Arbeit pro Anfrage.
 
-**Webserver:** alle Dateien aktualisieren, auch `api.php` und `.htaccess`.
+**Webserver:** alle Dateien aktualisieren, auch `api.php` und `.htaccess`. Für den ASLT ist die neue `api.php` nötig.
 
 ## 1.2.0
 

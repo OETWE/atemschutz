@@ -223,6 +223,7 @@ dialog h2 { font-size: 1.2rem; }
       <nav role="tablist" aria-label="Ansicht">
         <button role="tab" id="tabTafel" data-view="tafel">Tafel</button>
         <button role="tab" id="tabLog" data-view="log">Protokoll</button>
+        <button role="tab" id="tabAslt" data-view="aslt">ASLT</button>
         <button role="tab" id="tabAus" data-view="aus">Auswertung</button>
         <button role="tab" id="tabSet" data-view="set">Einstellungen</button>
       </nav>
@@ -285,14 +286,32 @@ dialog h2 { font-size: 1.2rem; }
       <div class="vorl" data-vorl="funkText"></div>
       <div class="funkrow"><input id="funkText" type="text" aria-label="Funkspruch" placeholder="Was wurde gefunkt?" enterkeyhint="send"><button class="b pri">Eintragen</button></div>
     </form>
-    <div class="row"><button class="b" id="btnCopy">Kopieren</button></div>
+    <div class="row"><button class="b" id="btnCopy">Kopieren</button><button class="b red" id="btnLoeschen" hidden></button></div>
     <span id="copyMsg" class="small" role="status"></span>
     <div class="log" id="logList"></div>
   </div>
 
+  <div id="viewAslt" hidden class="set">
+    <section><h2>Atemschutz-Leistungstest</h2>
+      <p class="small">5 Stationen, zusammen höchstens 14:30 min. Wer früher fertig ist, erholt sich, bis die nächste Station beginnt. Der Test gilt ein Jahr.</p>
+      <p class="rolehint" id="asltAlt" hidden>Der Webserver kennt den ASLT noch nicht. Bitte zuerst api.php auf dem Webserver aktualisieren.</p>
+      <form id="asltForm" novalidate autocomplete="off" style="display:grid;gap:8px">
+        <label class="field"><span>Geräteträger</span><select id="asltName"></select></label>
+        <label class="field" style="max-width:200px"><span>Druck am Anfang in bar</span><input id="asltDruck" type="number" inputmode="numeric" min="1" max="350" value="300"></label>
+        <div class="err" id="asltErr" role="alert"></div>
+        <div class="row"><button class="b pri">Hinzufügen</button><button type="button" class="b" id="asltTon"></button></div>
+      </form>
+      <div class="list" id="asltLauf"></div>
+    </section>
+    <section><h2>Ergebnisse</h2>
+      <p class="small" id="asltOhne"></p>
+      <div class="fl" id="asltListe"></div>
+    </section>
+  </div>
+
   <div id="viewAus" hidden class="set">
     <section><h2>Fristen</h2>
-      <p class="small">Untersuchung und Atemschutzübung, die abgelaufen sind oder in den nächsten 30 Tagen ablaufen. Die Daten trägst du unter Einstellungen bei den Geräteträgern ein.</p>
+      <p class="small">Untersuchung, Atemschutzübung und ASLT, die abgelaufen sind oder in den nächsten 30 Tagen ablaufen. Die Daten trägst du unter Einstellungen bei den Geräteträgern ein.</p>
       <div class="fl frist" id="aFristen"></div>
     </section>
     <section><h2>Füllliste</h2>
@@ -398,6 +417,19 @@ dialog h2 { font-size: 1.2rem; }
     <div id="ddFelder" style="display:grid;gap:8px"></div>
     <div class="err" id="ddErr" role="alert"></div>
     <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b pri" id="ddSave"></button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgAslt" aria-labelledby="dlTitle">
+  <form id="formAslt" novalidate autocomplete="off">
+    <h2 id="dlTitle"></h2>
+    <p class="small" id="dlZeit" style="margin:0"></p>
+    <label class="field"><span>Druck am Ende in bar</span><input id="dlDruck" type="number" inputmode="numeric" min="0" max="350"></label>
+    <label class="field"><span>Beurteilung</span><select id="dlUrteil"></select></label>
+    <label class="field" id="dlWiederBox"><span>Wiederholung am</span><input id="dlWieder" type="date"></label>
+    <label class="field"><span>Bemerkung</span><input id="dlText" type="text"></label>
+    <div class="err" id="dlErr" role="alert"></div>
+    <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button class="b pri">Speichern</button></div>
   </form>
 </dialog>
 
@@ -507,10 +539,12 @@ dialog h2 { font-size: 1.2rem; }
   function darf() { return !(DB.meta.token && DB.meta.user && DB.meta.user.role === "read"); }
   function put(c, i, patch) {
     if (!darf()) return;
+    setze(c, i, patch); persist(); syncSoon();
+  }
+  function setze(c, i, patch) {
     var col = DB.docs[c] || (DB.docs[c] = {}), x = col[i] || (col[i] = { d: {}, f: {} }), ts = clock();
     for (var k in patch) { x.d[k] = patch[k]; x.f[k] = ts; }
     x.dirty = ts;
-    persist(); syncSoon();
   }
   function view(i, x) { var o = { id: i }; for (var k in x.d) o[k] = x.d[k]; return o; }
   function all(c) { var col = DB.docs[c] || {}, out = []; for (var i in col) if (!col[i].d.del) out.push(view(i, col[i])); return out; }
@@ -535,11 +569,17 @@ dialog h2 { font-size: 1.2rem; }
   function cur() { var o = offeneEinsaetze(); return o.filter(function (e) { return e.id === DB.meta.einsatzSel; })[0] || o[0] || null; }
   function cfg() { var c = get("config", "main") || {}; return { stdZeit: c.stdZeit || 30, vorlagen: c.funkVorlagen || VORLAGEN }; }
   var STATUS = { ok: "Einsatzbereit", verletzt: "Verletzt", untersuchung: "Untersuchung fehlt" };
-  function heute() { var d = new Date(); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); }
+  function heute() { return isoTag(new Date()); }
+  function isoTag(d) { return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); }
   function personDoc(n) { return get("person", String(n).toLowerCase()) || {}; }
+  function plusMonate(iso, m) { var x = iso.split("-"); return isoTag(new Date(+x[0], x[1] - 1 + m, +x[2])); }
   // Grund, warum jemand nicht eingeteilt werden darf, sonst ""
   function sperre(n) {
-    var p = personDoc(n);
+    var p = personDoc(n), g = sperreGesund(p);
+    // Infoblatt ASLT: jährlich mit 3 Monaten Toleranz, danach nicht mehr tauglich. Ohne Datum keine Sperre.
+    return g || (p.asltBis && plusMonate(p.asltBis, 3) < heute() ? "ASLT abgelaufen" : "");
+  }
+  function sperreGesund(p) {
     if (p.status === "verletzt") return "verletzt";
     if (p.status === "untersuchung") return "Untersuchung fehlt";
     if (p.untBis && p.untBis < heute()) return "Untersuchung abgelaufen";
@@ -685,7 +725,7 @@ dialog h2 { font-size: 1.2rem; }
   }
 
   /* ---------- Auswertung: Fristen, Füllliste, Statistik ---------- */
-  var FRISTEN = [["untBis", "Untersuchung"], ["uebBis", "Atemschutzübung"]];
+  var FRISTEN = [["untBis", "Untersuchung"], ["uebBis", "Atemschutzübung"], ["asltBis", "ASLT"]];
   function tageBis(iso) {
     var d = new Date(iso + "T00:00:00"), h = new Date(); h.setHours(0, 0, 0, 0);
     return Math.round((d - h) / 86400000);
@@ -769,6 +809,89 @@ dialog h2 { font-size: 1.2rem; }
     });
     var rows = Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return (b.e + b.u) - (a.e + a.u) || a.name.localeCompare(b.name, "de"); });
     return { rows: rows, nE: nE, nU: nU, sumE: sumE, sumU: sumU };
+  }
+
+  /* ---------- Atemschutz-Leistungstest (ASLT) ---------- */
+  // Stationen und Höchstzeiten laut Infoblatt ASLT (OÖ LFV) und DA 1.5.3 Anhang 1 (NÖ LFV)
+  var ASLT = [
+    { name: "Gehen", tun: "100 m ohne, dann 100 m mit 2 Kanistern (je 16,6 kg)", ms: 240000 },
+    { name: "Stiegen", tun: "90 Stufen hinauf, 90 hinunter", ms: 210000 },
+    { name: "Reifen hämmern", tun: "LKW-Reifen 3 m weit schlagen", ms: 120000 },
+    { name: "Hindernisse", tun: "3 Runden unterkriechen und übersteigen", ms: 180000 },
+    { name: "Schlauch rollen", tun: "C-Schlauch 15 m einfach rollen, das Ende bleibt liegen", ms: 120000 }
+  ];
+  var ASLT_MAX = 870000, ASLT_ERHOLUNG = 300000;
+  var URTEIL = { ok: "Bestanden", defizit: "Bestanden, Hinweis auf Trainingsdefizit", nicht: "Nicht bestanden" };
+  // z0 bis z4: Zeitpunkt, an dem die Station fertig war. Die nächste beginnt erst, wenn die Zeit der vorigen um ist.
+  function asltLage(t, now) {
+    var s = t.start;
+    for (var i = 0; i < ASLT.length; i++) {
+      var bis = s + ASLT[i].ms, z = t["z" + i];
+      if (!z) return now < s ? { k: "pause", st: i, rest: s - now } : { k: now > bis ? "ueber" : "station", st: i, rest: bis - now };
+      s = Math.max(bis, z);
+    }
+    return { k: "erholung", st: ASLT.length, rest: Math.max(0, z + ASLT_ERHOLUNG - now) };
+  }
+  function asltGesamt(t, now) { return (t["z" + (ASLT.length - 1)] || t.ende || now) - t.start; }
+  function asltOffen() { return all("aslt").filter(function (t) { return t.status !== "fertig"; }).sort(function (a, b) { return a.angelegt - b.angelegt; }); }
+  function asltCard(t, now) {
+    var L = t.start ? asltLage(t, now) : { k: "bereit" }, S = ASLT[L.st];
+    var h = '<article class="t" data-aslt="' + esc(t.id) + '" data-lage="' + { bereit: "", station: "ok", ueber: "ueber", pause: "abfrage", erholung: "ok" }[L.k] + '"><div class="th"><h3>' + esc(t.name) + '</h3><span class="st">' +
+      { bereit: "Bereit", station: "Station " + (L.st + 1) + " von 5", ueber: "Zeit überschritten", pause: "Erholung", erholung: "Erholungsphase" }[L.k] + "</span></div>";
+    if (S) h += '<div class="ziel">' + (L.k === "pause" ? "Danach " : "") + (L.st + 1) + ". " + S.name + ": " + S.tun + "</div>";
+    if (t.start) h += '<div class="time"><span class="big" data-f="rest"></span><span class="sub" data-f="sub"></span></div>';
+    if (darf()) {
+      h += '<div class="row">' + (L.k === "bereit" ? '<button class="b pri" data-l="start">Test starten</button><button class="link red" data-l="weg">Entfernen</button>'
+        : L.k === "erholung" ? '<button class="b pri" data-l="ende">Auswerten</button>'
+        : L.k === "pause" ? "" : '<button class="b pri" data-l="fertig">Station fertig</button>');
+      if (L.st > 0) h += '<button class="link" data-l="undo">Letztes „Fertig“ zurücknehmen</button>';
+      if (S) h += '<button class="link red" data-l="ende">Test abbrechen</button>';
+      h += "</div>";
+    }
+    return h + "</article>";
+  }
+  function renderAslt() {
+    var now = Date.now(), alt = serverAlt(5), sel = $("asltName").value, offen = asltOffen();
+    $("asltAlt").hidden = !alt; $("asltForm").hidden = alt || !darf();
+    if (document.activeElement !== $("asltName")) {
+      $("asltName").innerHTML = '<option value="">Auswählen</option>' + personen().map(function (n) {
+        var sp = sperreGesund(personDoc(n)) || (offen.some(function (t) { return t.name === n; }) ? "schon dabei" : "");
+        return '<option value="' + esc(n) + '"' + (sp ? " disabled" : "") + ">" + esc(n + (sp ? " (" + sp + ")" : "")) + "</option>";
+      }).join("");
+      $("asltName").value = sel; if ($("asltName").selectedIndex < 0) $("asltName").value = "";
+    }
+    $("asltLauf").innerHTML = offen.map(function (t) { return asltCard(t, now); }).join("");
+    var ohne = all("person").filter(function (p) { return !p.asltBis; }).map(function (p) { return p.name; });
+    $("asltOhne").textContent = ohne.length ? "Noch ohne ASLT-Datum: " + ohne.join(", ") : "";
+    $("asltListe").innerHTML = all("aslt").filter(function (t) { return t.status === "fertig"; }).sort(function (a, b) { return b.start - a.start; }).map(function (t) {
+      var info = [datum(t.start), (t.abbruch ? "abgebrochen nach " : "") + mmss(asltGesamt(t)) + " min"];
+      if (t.druckEnde != null) info.push("Luft: " + (t.druck - t.druckEnde) + " bar");
+      if (t.wieder) info.push("Wiederholung " + datumText(t.wieder));
+      if (t.text) info.push(t.text);
+      return "<div><span><b>" + esc(t.name) + '</b> <span class="' + (t.urteil === "nicht" ? "crit" : t.urteil === "defizit" ? "warn" : "") + '">' + esc(URTEIL[t.urteil] || "") + '</span><br><span class="small">' + esc(info.join(" · ")) + "</span></span>" +
+        (darfLoeschen() ? '<button class="link red" data-l="loeschen" data-id="' + esc(t.id) + '">Löschen</button>' : "") + "</div>";
+    }).join("") || '<p class="empty">Noch kein Test gemacht.</p>';
+    asltTick(now);
+  }
+  var asltSig = {};
+  function asltTick(now) {
+    var neu = false, sig = {};
+    asltOffen().forEach(function (t) {
+      if (!t.start) return;
+      var L = asltLage(t, now), k = L.k + L.st;
+      if (L.k === "erholung" && !L.rest) k += "aus";
+      sig[t.id] = k;
+      // Ton, wenn die nächste Station beginnt, die Zeit um ist oder die Erholung endet
+      if (asltSig[t.id] && asltSig[t.id] !== k) { neu = true; if (soundOn && (L.k !== "pause") && (L.k !== "erholung" || !L.rest)) beep(L.k === "ueber" ? 2 : 1); }
+      document.querySelectorAll("[data-aslt]").forEach(function (el) {
+        if (el.dataset.aslt !== t.id || !el.querySelector('[data-f="rest"]')) return;
+        var g = asltGesamt(t, now);
+        el.querySelector('[data-f="rest"]').textContent = (L.k === "ueber" ? "+" : "") + mmss(L.rest);
+        el.querySelector('[data-f="sub"]').textContent = "Gesamt " + mmss(g) + " von 14:30" + (g > ASLT_MAX ? ", überschritten" : "");
+      });
+    });
+    asltSig = sig;
+    if (neu && !$("viewAslt").hidden) renderAslt();
   }
 
   /* ---------- Dateien herunterladen / kopieren ---------- */
@@ -874,12 +997,14 @@ dialog h2 { font-size: 1.2rem; }
         '<select data-f="status" aria-label="Status von ' + esc(n) + '"' + dis + ">" + Object.keys(STATUS).map(function (k) { return '<option value="' + k + '"' + (k === st ? " selected" : "") + ">" + STATUS[k] + "</option>"; }).join("") + "</select>" +
         '<label>Untersuchung bis <input type="date" data-f="untBis" value="' + esc(d.untBis || "") + '"' + dis + "></label>" +
         '<label>Übung bis <input type="date" data-f="uebBis" value="' + esc(d.uebBis || "") + '"' + dis + "></label>" +
+        '<label>ASLT bis <input type="date" data-f="asltBis" value="' + esc(d.asltBis || "") + '"' + dis + "></label>" +
         '<button class="link red" data-name="' + esc(n) + '">Entfernen</button></span></div>';
     }).join("") : "<p>Noch keine Geräteträger angelegt.</p>";
 
     renderLog(alle);
     vorlagenZeigen();
     if (!$("viewAus").hidden) renderAus();
+    if (!$("viewAslt").hidden) renderAslt();
 
     var a = [];
     var sendung = alarmSendung(now);
@@ -903,7 +1028,7 @@ dialog h2 { font-size: 1.2rem; }
     $("alerts").innerHTML = a.join("");
 
     offen.forEach(function (id) { var d = document.querySelector('[data-id="' + CSS.escape(id) + '"] details.more'); if (d) d.open = true; });
-    keepAwake(!!E);
+    keepAwake(!!E || asltOffen().some(function (t) { return t.start; }));
     lastSig = "";
     tick();
     syncLabel();
@@ -917,6 +1042,9 @@ dialog h2 { font-size: 1.2rem; }
     }).join("") : '<option value="">Noch kein Einsatz</option>';
     $("logEinsatz").value = logSel;
     var istAktuell = E && logSel === E.id;
+    var le = get("einsatz", logSel);
+    $("btnLoeschen").hidden = !darfLoeschen() || !le || !le.closed;
+    $("btnLoeschen").textContent = le && le.uebung ? "Übung löschen" : "Einsatz löschen";
     $("funkForm").hidden = !istAktuell;
     if (istAktuell) {
       var fv = $("funkVon"), alt = fv.value;
@@ -934,6 +1062,7 @@ dialog h2 { font-size: 1.2rem; }
     $("uhr").textContent = hms(now);
     $("eDauer").textContent = E ? " · " + mmss(now - E.start) : "";
     alarmZeigen(now);
+    asltTick(now);
     if (!E) return;
     trupps(E).forEach(function (t) {
       if (t.status !== "laeuft") return;
@@ -1267,12 +1396,13 @@ dialog h2 { font-size: 1.2rem; }
   }
   function show(v) {
     if (v === "aus") setTimeout(renderAus, 0);
+    if (v === "aslt") setTimeout(renderAslt, 0);
     if (!DB.meta.token && !DB.meta.lokal) v = "login";
     $("viewLogin").hidden = v !== "login"; document.querySelector("nav").hidden = v === "login"; $("sync").hidden = v === "login";
     if (v === "login") loginInit();
     if (v === "set" && DB.meta.token && DB.meta.user && DB.meta.user.role === "admin") ladeBenutzer();
-    $("viewTafel").hidden = v !== "tafel"; $("viewLog").hidden = v !== "log"; $("viewSet").hidden = v !== "set"; $("viewAus").hidden = v !== "aus";
-    [["tabTafel", "tafel"], ["tabLog", "log"], ["tabAus", "aus"], ["tabSet", "set"]].forEach(function (x) { $(x[0]).setAttribute("aria-selected", x[1] === v ? "true" : "false"); });
+    $("viewTafel").hidden = v !== "tafel"; $("viewLog").hidden = v !== "log"; $("viewSet").hidden = v !== "set"; $("viewAus").hidden = v !== "aus"; $("viewAslt").hidden = v !== "aslt";
+    [["tabTafel", "tafel"], ["tabLog", "log"], ["tabAslt", "aslt"], ["tabAus", "aus"], ["tabSet", "set"]].forEach(function (x) { $(x[0]).setAttribute("aria-selected", x[1] === v ? "true" : "false"); });
   }
 
   /* ---------- Ereignisse ---------- */
@@ -1350,6 +1480,54 @@ dialog h2 { font-size: 1.2rem; }
       put("einsatz", b.dataset.al, { alarmEnde: Date.now() }); log("Alarm", "Beendet", { einsatzId: b.dataset.al }); render();
     });
   });
+  $("asltForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var n = $("asltName").value, p = parseInt($("asltDruck").value, 10);
+    $("asltErr").textContent = !n ? "Geräteträger auswählen. Neue legst du unter Einstellungen an." : !(p > 0 && p <= 350) ? "Druck zwischen 1 und 350 bar." : "";
+    if ($("asltErr").textContent) return;
+    put("aslt", uid(), { name: n, druck: p, status: "bereit", angelegt: Date.now(), by: DB.meta.user ? DB.meta.user.name : "" });
+    $("asltName").value = ""; e.submitter && e.submitter.blur(); render();
+  });
+  var asltT = null;
+  $("viewAslt").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-l]"); if (!b) return;
+    var a = b.dataset.l, t = get("aslt", b.dataset.id || b.closest("[data-aslt]").dataset.aslt), now = Date.now(); if (!t) return;
+    var L = t.start && asltLage(t, now), patch = {};
+    if (a === "start") put("aslt", t.id, { start: now, status: "laeuft" });
+    else if (a === "fertig" && L.k !== "pause") { patch["z" + L.st] = now; put("aslt", t.id, patch); }
+    else if (a === "undo") { patch["z" + (L.st - 1)] = null; put("aslt", t.id, patch); }
+    else if (a === "weg") put("aslt", t.id, { del: true });
+    else if (a === "ende") { asltDlg(t, now); return; }
+    else if (a === "loeschen") {
+      confirmDlg("ASLT löschen?", t.name + " vom " + datum(t.start) + ". Gilt für alle Geräte und lässt sich nicht rückgängig machen. Das Datum „ASLT bis“ beim Geräteträger bleibt.", "Endgültig löschen", function () {
+        var leer = {}; for (var k in DB.docs.aslt[t.id].d) leer[k] = null;
+        leer.del = true; put("aslt", t.id, leer); render();
+      });
+      return;
+    }
+    render();
+  });
+  function asltDlg(t, now) {
+    var ganz = !!t["z" + (ASLT.length - 1)], g = asltGesamt(t, now);
+    asltT = { t: t, ende: now, ganz: ganz };
+    $("dlTitle").textContent = "ASLT " + t.name + (ganz ? "" : " abbrechen");
+    $("dlZeit").textContent = ganz ? "Gesamtzeit " + mmss(g) + " min" + (g > ASLT_MAX ? ", über der Höchstzeit von 14:30." : ". Zeit eingehalten.") : "Abbruch nach " + mmss(g) + " min.";
+    $("dlUrteil").innerHTML = Object.keys(URTEIL).filter(function (k) { return ganz || k === "nicht"; }).map(function (k) { return '<option value="' + k + '">' + URTEIL[k] + "</option>"; }).join("");
+    $("dlUrteil").value = ganz && g <= ASLT_MAX ? "ok" : "nicht";
+    $("dlWieder").value = plusMonate(heute(), 3); $("dlDruck").value = $("dlText").value = $("dlErr").textContent = "";
+    $("dlWiederBox").hidden = $("dlUrteil").value !== "nicht";
+    $("dlgAslt").showModal();
+  }
+  $("dlUrteil").addEventListener("change", function () { $("dlWiederBox").hidden = this.value !== "nicht"; });
+  $("formAslt").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var t = asltT.t, p = parseInt($("dlDruck").value, 10), u = $("dlUrteil").value;
+    if (!(p >= 0 && p <= t.druck)) { $("dlErr").textContent = "Druck am Ende zwischen 0 und " + t.druck + " bar (Anfangsdruck) eintragen."; return; }
+    put("aslt", t.id, { status: "fertig", ende: asltT.ende, abbruch: !asltT.ganz, druckEnde: p, urteil: u, wieder: u === "nicht" ? $("dlWieder").value : "", text: $("dlText").value.trim() });
+    var bis = plusMonate(isoTag(new Date(t.start)), 12), pd = personDoc(t.name);
+    if (u !== "nicht" && pd.name && !(pd.asltBis > bis)) put("person", t.name.toLowerCase(), { asltBis: bis });
+    $("dlgAslt").close(); render();
+  });
   $("aEinsatz").addEventListener("change", function () { ausSel = this.value; renderAus(); });
   $("aJahr").addEventListener("change", renderAus);
   $("aFuell").addEventListener("change", function (e) {
@@ -1368,7 +1546,7 @@ dialog h2 { font-size: 1.2rem; }
     var csv = "\ufeff" + [kopf].concat(zeilen).map(function (z) { return z.map(function (v) { v = String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";"); }).join("\r\n");
     herunterladen("atemschutz-statistik-" + j + ".csv", csv, "text/csv;charset=utf-8"); $("aMsg").textContent = "Datei heruntergeladen.";
   });
-  var SAMMLUNGEN = ["einsatz", "trupp", "report", "log", "person", "config"];
+  var SAMMLUNGEN = ["einsatz", "trupp", "report", "log", "person", "config", "aslt"];
   // Sind alte Protokolle nicht mehr am Gerät, kommt der ganze Stand vom Server dazu
   function serverStand(docs, since) {
     return api("sync", { since: since, push: [] }).then(function (j) {
@@ -1376,6 +1554,30 @@ dialog h2 { font-size: 1.2rem; }
       return j.more ? serverStand(docs, j.seq) : docs;
     });
   }
+  function darfLoeschen() { return !DB.meta.token || !!DB.meta.user && DB.meta.user.role === "admin"; }
+  // Leert alle Felder und markiert als gelöscht. Nur so kommt das Löschen auch bei den anderen Geräten an.
+  function loescheEinsatz(id, docs) {
+    ["log", "report", "trupp", "einsatz"].forEach(function (c) {
+      for (var i in docs[c]) {
+        var d = docs[c][i].d;
+        if (c === "einsatz" ? i !== id : d.einsatzId !== id) continue;
+        var leer = {}; for (var k in d) leer[k] = null;
+        leer.del = true; setze(c, i, leer);
+      }
+    });
+    persist(); syncSoon();
+  }
+  $("btnLoeschen").addEventListener("click", function () {
+    var e = get("einsatz", logSel); if (!e || !e.closed || !darfLoeschen()) return;
+    var art = e.uebung ? "Übung" : "Einsatz";
+    confirmDlg(art + " löschen?", (e.name || "Ohne Bezeichnung") + " vom " + datum(e.start) + ". Protokoll, Trupps und Drücke werden auf allen Geräten und am Server gelöscht und zählen nicht mehr in der Statistik. Das lässt sich nicht rückgängig machen.", "Endgültig löschen", function () {
+      var kopie = {}; SAMMLUNGEN.forEach(function (c) { kopie[c] = Object.assign({}, DB.docs[c]); });
+      $("copyMsg").textContent = "Wird gelöscht …";
+      (DB.meta.gekuerzt ? serverStand(kopie, 0) : Promise.resolve()).then(function () {
+        loescheEinsatz(e.id, kopie); render(); $("copyMsg").textContent = art + " gelöscht.";
+      }, function (f) { $("copyMsg").textContent = "Nicht gelöscht. Ein Teil liegt nur am Server: " + f.message; });
+    });
+  });
   $("bkSave").addEventListener("click", function () {
     if (CAP) { $("bkMsg").textContent = "In der App ist Herunterladen nicht möglich. Öffne die Webseite im Browser und lade die Sicherung dort herunter. Sie enthält dieselben Daten."; return; }
     var out = { format: "atemschutz-sicherung", version: 1, erstellt: new Date().toISOString(), docs: {} };
@@ -1420,10 +1622,11 @@ dialog h2 { font-size: 1.2rem; }
   function tonSetzen(an, probe) {
     soundOn = an;
     if (an) { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (probe) beep(1); } catch (e) { soundOn = false; } }
-    $("btnTon").textContent = soundOn ? "Ton aus" : "Ton ein";
+    $("btnTon").textContent = $("asltTon").textContent = soundOn ? "Ton aus" : "Ton ein";
   }
   function tonKlick(an) { tonSetzen(an, true); DB.meta.ton = soundOn; persist(); tick(); }
   $("btnTon").addEventListener("click", function () { tonKlick(!soundOn); });
+  $("asltTon").addEventListener("click", function () { tonKlick(!soundOn); });
   $("tonAn").addEventListener("click", function () { tonKlick(true); });
   $("dAddT").addEventListener("click", function () { traegerRow(); });
   function personAnlegen() { var i = $("sNeu"), n = i.value.trim(); if (n) { addPerson(n); i.value = ""; render(); } i.focus(); }
@@ -1434,7 +1637,7 @@ dialog h2 { font-size: 1.2rem; }
     var n = row.dataset.p, patch = { name: n }; patch[f] = e.target.value;
     if ((personDoc(n)[f] || (f === "status" ? "ok" : "")) === e.target.value) return;
     put("person", n.toLowerCase(), patch);
-    if (E) log("Geräteträger", n + ": " + (f === "status" ? STATUS[e.target.value] : (f === "uebBis" ? "Atemschutzübung" : "Untersuchung") + " gültig bis " + (e.target.value ? datumText(e.target.value) : "–")));
+    if (E) log("Geräteträger", n + ": " + (f === "status" ? STATUS[e.target.value] : FRISTEN.filter(function (x) { return x[0] === f; })[0][1] + " gültig bis " + (e.target.value ? datumText(e.target.value) : "–")));
     e.target.blur(); render();
   });
   $("sListe").addEventListener("click", function (e) {
@@ -1450,7 +1653,7 @@ dialog h2 { font-size: 1.2rem; }
   /* ---------- Konto ---------- */
   /* ---------- Versionen von App und Webserver ---------- */
   // Schnittstellen-Version, die diese App kennt (siehe ASU_API in api.php)
-  var API_APP = 4;
+  var API_APP = 5;
   function apiMerken(j) {
     var v = j && typeof j.api === "number" ? j.api : 1; // alte Server senden keine Version
     if (DB.meta.api !== v) { DB.meta.api = v; persist(); }
@@ -1459,7 +1662,7 @@ dialog h2 { font-size: 1.2rem; }
   function serverAlt(min) { return !!DB.meta.token && serverApi() < (min || API_APP); }
   function versionHinweis() {
     if (!DB.meta.token) return "";
-    if (serverApi() < API_APP) return "Der Webserver hat eine ältere Version. Alles Wichtige funktioniert, aber neuere Funktionen fehlen (z. B. Alarm nur für ausgewählte Konten oder Alarm bei gesperrtem Bildschirm). Bitte api.php auf dem Webserver aktualisieren.";
+    if (serverApi() < API_APP) return "Der Webserver hat eine ältere Version. Alles Wichtige funktioniert, aber neuere Funktionen fehlen (z. B. Alarm nur für ausgewählte Konten, Alarm bei gesperrtem Bildschirm oder ASLT). Bitte api.php auf dem Webserver aktualisieren.";
     if (serverApi() > API_APP) return "Der Webserver ist neuer als diese App. Alles Wichtige funktioniert, bitte die App bei Gelegenheit aktualisieren.";
     return "";
   }
