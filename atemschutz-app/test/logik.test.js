@@ -23,6 +23,7 @@ assert(merge(doc({ name: "A", ziel: "Keller" }, 10)));
 assert(!merge(doc({ name: "alt" }, 5)), "älterer Wert darf nicht gewinnen");
 assert(!merge(doc({ name: "gleich" }, 10)));
 assert(merge(doc({ name: "neu" }, 11)));
+assert(!merge({ c: "trupp", i: "1", d: { ziel: "Dach" }, f: {} }), "Feld ohne Zeitstempel bleibt");
 assert.deepEqual(DB.docs.trupp["1"].d, { name: "neu", ziel: "Keller" });
 assert.equal(DB.meta.clock, 11);
 // ASLT: Station, Erholung bis zum Ablauf, Überziehen

@@ -19,12 +19,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Tests (App und api.php)
+        run: npm test
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
       - run: sed -i "s/__APP_VERSION__/probe-${GITHUB_SHA::7}/" www/index.html
-      - run: node test/logik.test.js
       - run: npm ci
       - run: npx cap sync android
       - name: APK bauen (Debug)

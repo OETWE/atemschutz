@@ -2,7 +2,7 @@
 # Atemschutzüberwachung – Installation auf Raspberry Pi (Raspberry Pi OS / Debian)
 # Aufruf: sudo bash atemschutz-install.sh
 # Installiert Apache + PHP + SQLite, legt die App unter /var/www/html/atemschutz ab
-# Erneut ausführen = Update, Daten bleiben.
+# Erneut ausführen = Update, die Daten bleiben.
 set -euo pipefail
 
 ZIEL="${ZIEL:-/var/www/html/atemschutz}"
@@ -56,9 +56,9 @@ echo
 echo "================ Fertig ================"
 [ "$NEU" = 1 ] && echo "Installiert." || echo "Aktualisiert (Daten unverändert)."
 echo "Webversion:      http://${IP:-<IP>}/atemschutz/"
-echo "In der App beim Anmelden eintragen:"
+echo "In der App beim Anmelden als Adresse eintragen:"
 echo "  Adresse:       http://${IP:-<IP>}/atemschutz/api.php"
-echo "Webversion öffnen und den ersten Administrator anlegen."
+[ "$NEU" = 1 ] && echo "Zuerst die Webversion im Browser öffnen und den ersten Administrator anlegen."
 echo "========================================"
 exit 0
 __ARCHIV__

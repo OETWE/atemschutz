@@ -49,10 +49,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Tests
+        run: npm test
+
       - name: Version in die App schreiben
         run: sed -i "s/__APP_VERSION__/${{ steps.v.outputs.version }}/" www/index.html
 
-      - run: node test/logik.test.js
       - run: npm ci
       - run: npx cap sync android
 

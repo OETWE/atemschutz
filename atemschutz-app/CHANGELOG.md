@@ -18,10 +18,28 @@
 - Nach einem neu aufgesetzten Server mit gleicher Adresse holen die Geräte nach dem Anmelden wieder alle Daten.
 - Statistik und Füllliste stimmen auch, wenn ein Einsatz mit laufendem Trupp beendet wurde.
 - Neue Trupps bekommen nach dem Entfernen keinen doppelten Namen mehr.
-- Ist der Speicher am Gerät voll, werden die ältesten schon übertragenen Protokolle dort entfernt. Am Server und in der Datensicherung bleiben sie.
+- Ist der Speicher am Gerät voll (nur bei sehr alten Browsern ohne IndexedDB), werden die ältesten schon übertragenen Protokolle dort entfernt. Am Server und in der Datensicherung bleiben sie.
 - Die Datenbank ist auch dann gesperrt, wenn `data/.htaccess` fehlt. Eingaben anderer Konten werden sicher angezeigt.
 
-**Webserver:** `index.html`, `api.php` und `.htaccess` aktualisieren. Für den ASLT ist die neue `api.php` nötig.
+**Feedback beim Einsatzende**
+- Beim Beenden eines Einsatzes gibt es ein freies Feld für Feedback. Es steht mit Uhrzeit und Namen im Protokoll.
+
+**Datensicherung und Abgleich**
+- Sicherung einspielen füllt jetzt auch einen neuen, leeren Server, wenn das Gerät die Daten schon hat.
+- Große Datenmengen werden in Paketen übertragen.
+- Wird ein Konto auf „Nur lesen“ gestellt, bleiben noch nicht übertragene Einträge als offen sichtbar.
+- Auswertung öffnet auch nach Jahren an Einsätzen schnell.
+
+**Sicherheit und Speicher**
+- Eingeschleuster Code in Trupp- oder Einsatzdaten wird nicht mehr ausgeführt, sondern nur als Text angezeigt.
+- Die App speichert jetzt in der Browser-Datenbank (IndexedDB) statt im localStorage. Damit ist nach einigen Jahren Einsätzen nicht mehr bei rund 5 MB Schluss. Vorhandene Daten werden beim ersten Start automatisch übernommen.
+- „Gesehen“ am Sperrbildschirm steht jetzt auch im Protokoll.
+- Anmeldung und Einsatzdaten landen nicht mehr in Android-Sicherungen.
+- Installer für Raspberry Pi und CasaOS: kein veralteter „Zugangscode“ mehr, der Selbsttest meldet bei Erfolg wieder 200.
+- Nach 5 falschen Passwörtern (oder Einladungscodes) ist das Konto 10 Minuten gesperrt. Schon angemeldete Geräte arbeiten weiter. Ein neuer Einladungscode vom Administrator hebt die Sperre sofort auf (setzt aber das Passwort zurück und meldet die Person auf allen Geräten ab).
+- Webserver stabiler, wenn viele Geräte gleichzeitig abgleichen: kein gelegentlicher „Datenbankfehler“ mehr bei SQLite, und weniger Arbeit pro Anfrage.
+
+**Webserver:** alle Dateien aktualisieren, auch `api.php` und `.htaccess`. Für den ASLT ist die neue `api.php` nötig.
 
 ## 1.2.0
 

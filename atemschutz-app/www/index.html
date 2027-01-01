@@ -36,7 +36,7 @@ html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area
 body { margin: 0; background: var(--bg); color: var(--fg); font: 400 16px/1.45 var(--sans); font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
 [hidden] { display: none !important; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 h1, h2, h3 { margin: 0; font-weight: 500; line-height: 1.2; }
@@ -140,7 +140,7 @@ details.more .row { margin-top: 4px; }
 .log div { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .log div:first-child { border-top: 0; }
 .log time { color: var(--muted); }
-.log p { margin: 0; overflow-wrap: anywhere; }
+.log p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .log p span { color: var(--muted); }
 .log p em { font-style: normal; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--fg); border-radius: 3px; padding: 0 4px; margin-right: 6px; }
 .funk { display: grid; gap: 8px; padding: 14px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
@@ -176,6 +176,7 @@ table.stat tfoot td { font-weight: 600; }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field > span, .lbl { font-size: .85rem; color: var(--muted); }
 input[type], select { width: 100%; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); }
+textarea { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); resize: vertical; }
 .addrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .plist > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .plist .pn { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
@@ -456,6 +457,7 @@ dialog h2 { font-size: 1.2rem; }
   <div class="dbody">
     <h2 id="dcTitle"></h2>
     <p id="dcText" class="small" style="margin:0"></p>
+    <textarea id="dcFeedback" rows="4" aria-label="Feedback zum Einsatz" placeholder="Feedback zum Einsatz (optional): Was lief gut, was nicht?" hidden></textarea>
     <div class="dacts"><button type="button" class="b" data-close>Abbrechen</button><button type="button" class="b pri" id="dcOk"></button></div>
   </div>
 </dialog>
@@ -485,10 +487,35 @@ dialog h2 { font-size: 1.2rem; }
     return { docs: {}, meta: { device: Math.random().toString(36).slice(2, 8), seq: 0, server: "", token: "", user: null, lokal: false, clock: 0, lastSync: 0 } };
   })();
   var storageOk = true;
+  // Gespeichert wird in IndexedDB: localStorage fasst nur rund 5 MB, das reicht nicht für Jahre an Einsätzen.
+  // Ohne IndexedDB (sehr alte Browser) weiter im localStorage.
+  var idb = null, kanal = window.BroadcastChannel ? new BroadcastChannel(LS) : null;
   function persist() {
-    do {
-      try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; return; } catch (e) { storageOk = false; }
-    } while (platzSchaffen());
+    if (kanal) try { kanal.postMessage(DB); } catch (e) {}
+    if (!idb) {
+      do {
+        try { localStorage.setItem(LS, JSON.stringify(DB)); storageOk = true; return; } catch (e) { storageOk = false; }
+      } while (platzSchaffen());
+      return;
+    }
+    try {
+      var tx = idb.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(DB, LS);
+      tx.oncomplete = function () { storageOk = true; if (localStorage.getItem(LS)) localStorage.removeItem(LS); };
+      tx.onerror = tx.onabort = function () { storageOk = false; };
+    } catch (e) { storageOk = false; }
+  }
+  function laden(fertig) {
+    var r; try { r = indexedDB.open("atemschutz", 1); } catch (e) { return fertig(); }
+    r.onupgradeneeded = function () { r.result.createObjectStore("kv"); };
+    r.onerror = function () { fertig(); };
+    r.onsuccess = function () {
+      try {
+        var g = r.result.transaction("kv").objectStore("kv").get(LS);
+        g.onsuccess = function () { idb = r.result; var j = g.result; if (j && j.docs && j.meta) DB = j; fertig(); };
+        g.onerror = function () { fertig(); };
+      } catch (e) { fertig(); }
+    };
   }
   // Speicher voll: Protokoll und Druckmeldungen der ältesten beendeten Einsätze vom Gerät nehmen.
   // Nur was schon am Server liegt. Einsätze und Trupps bleiben, damit die Statistik stimmt.
@@ -674,7 +701,7 @@ dialog h2 { font-size: 1.2rem; }
     return BG.status().then(function (st) {
       bgStatus = st;
       // Am Sperrbildschirm „Gesehen“ getippt: hier nicht nochmal alarmieren
-      if (st.ackT && !gesehen(st.ackT)) merkeGesehen(st.ackT);
+      if (st.ackT && !gesehen(st.ackT)) { DB.meta.ackLog = st.ackT; merkeGesehen(st.ackT); }
       bgZeigen();
     }, function () {});
   }
@@ -764,10 +791,11 @@ dialog h2 { font-size: 1.2rem; }
       "</tbody><tfoot><tr><td>Summe</td><td></td><td>" + Math.round(st.sumE) + "</td><td></td><td>" + Math.round(st.sumU) + "</td></tr></tfoot>" : '<tbody><tr><td class="empty">Keine Daten in diesem Jahr.</td></tr></tbody>';
   }
   function statistik(jahr, now) {
-    var map = {}, nE = 0, nU = 0, sumE = 0, sumU = 0;
+    var map = {}, nE = 0, nU = 0, sumE = 0, sumU = 0, je = {};
+    all("trupp").filter(eingesetzt).forEach(function (t) { (je[t.einsatzId] = je[t.einsatzId] || []).push(t); });
     all("einsatz").forEach(function (e) {
       if (new Date(e.start).getFullYear() !== jahr) return;
-      var ts = trupps(e).filter(eingesetzt); if (!ts.length) return;
+      var ts = je[e.id]; if (!ts) return;
       if (e.uebung) nU++; else nE++;
       var hier = {};
       ts.forEach(function (t) {
@@ -907,6 +935,9 @@ dialog h2 { font-size: 1.2rem; }
     document.querySelectorAll("details.more[open]").forEach(function (d) { var a = d.closest("[data-id]"); if (a) offen.push(a.dataset.id); });
     E = cur();
     if (E && DB.meta.einsatzSel !== E.id) { DB.meta.einsatzSel = E.id; persist(); }
+    // Am Sperrbildschirm gesehen, bevor der Alarm hier abgeglichen war: Eintrag nachholen
+    var gl = DB.meta.ackLog && alarme().filter(function (e) { return e.alarmT === DB.meta.ackLog; })[0];
+    if (gl) { DB.meta.ackLog = 0; log("Alarm", "Gesehen (Sperrbildschirm)", { einsatzId: gl.id }); }
     document.body.classList.toggle("ro", !darf()); $("roHint").hidden = darf();
     $("sStd").disabled = !darf(); $("rt").disabled = !darf();
     $("startBox").hidden = !!E; $("board").hidden = !E; $("setEinsatz").hidden = !E;
@@ -996,7 +1027,7 @@ dialog h2 { font-size: 1.2rem; }
     if (!storageOk) a.push('<div class="alert">Speicher voll oder gesperrt. Einträge gehen beim Schließen verloren.</div>');
     $("alerts").innerHTML = a.join("");
 
-    offen.forEach(function (id) { var d = document.querySelector('[data-id="' + id + '"] details.more'); if (d) d.open = true; });
+    offen.forEach(function (id) { var d = document.querySelector('[data-id="' + CSS.escape(id) + '"] details.more'); if (d) d.open = true; });
     keepAwake(!!E || asltOffen().some(function (t) { return t.start; }));
     lastSig = "";
     tick();
@@ -1040,7 +1071,7 @@ dialog h2 { font-size: 1.2rem; }
       if (L.rank < 3 && L.k !== "ueber") level = 2; else if (L.rank <= 3 && !level) level = 1;
       var nx = naechsteAbfrage(t, now);
       if (nx && nx.in > 0 && (next == null || nx.in < next)) next = nx.in;
-      var el = document.querySelector('.t[data-id="' + esc(t.id) + '"]');
+      var el = document.querySelector('.t[data-id="' + CSS.escape(t.id) + '"]');
       if (!el || !el.querySelector('[data-f="rest"]')) return;
       var plan = t.planMin * MIN, used = Math.max(0, now - t.start);
       el.querySelector('[data-f="rest"]').textContent = mmss(used);
@@ -1116,10 +1147,11 @@ dialog h2 { font-size: 1.2rem; }
     if (syncing || !url || !DB.meta.token) { syncLabel(); return Promise.resolve(); }
     if (!navigator.onLine) { syncErr = "offline"; syncLabel(); return Promise.resolve(); }
     syncing = true; syncLabel();
-    var push = dirtyDocs(), first = true, changed = false;
+    var push = darf() ? dirtyDocs() : [], changed = false;
     function round() {
+      var teil = push.splice(0, 500); // in Paketen, der Server nimmt höchstens 8 MB je Anfrage
       var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
-      var body = { action: "sync", since: DB.meta.seq, device: DB.meta.device, push: first ? push.map(function (p) { return { c: p.c, i: p.i, d: p.x.d, f: p.x.f }; }) : [] };
+      var body = { action: "sync", since: DB.meta.seq, device: DB.meta.device, push: teil.map(function (p) { return { c: p.c, i: p.i, d: p.x.d, f: p.x.f }; }) };
       return fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-ASU-Token": DB.meta.token || "" }, body: JSON.stringify(body), signal: ctl && ctl.signal, cache: "no-store" })
         .then(function (res) {
           clearTimeout(to);
@@ -1131,18 +1163,16 @@ dialog h2 { font-size: 1.2rem; }
           });
         })
         .then(function (j) {
-          if (first) {
-            push.forEach(function (p) {
-              if (p.x.dirty === p.v) delete p.x.dirty;
-              // Nur wenn der Alarm schon in dieser Übertragung war, nicht wenn er erst währenddessen ausgelöst wurde
-              if (p.c === "einsatz" && p.x.d.alarmT === DB.meta.alarmNeu && p.x.f.alarmT <= p.v) DB.meta.alarmNeu = 0;
-            });
-            first = false;
-          }
+          // Von „Nur lesen“-Konten nimmt der Server nichts an: dann bleibt es als offen markiert
+          if (!(j.user && j.user.role === "read")) teil.forEach(function (p) {
+            if (p.x.dirty === p.v) delete p.x.dirty;
+            // Nur wenn der Alarm schon in dieser Übertragung war, nicht wenn er erst währenddessen ausgelöst wurde
+            if (p.c === "einsatz" && p.x.d.alarmT === DB.meta.alarmNeu && p.x.f.alarmT <= p.v) DB.meta.alarmNeu = 0;
+          });
           j.docs.forEach(function (r) { if (merge(r)) changed = true; });
           DB.meta.seq = j.seq; apiMerken(j);
           if (j.user && JSON.stringify(j.user) !== JSON.stringify(DB.meta.user)) { DB.meta.user = j.user; changed = true; }
-          if (j.more) return round();
+          if (j.more || (push.length && darf())) return round();
         });
     }
     return round().then(function () {
@@ -1154,12 +1184,13 @@ dialog h2 { font-size: 1.2rem; }
     }).then(function () {
       syncing = false;
       if (changed) { persist(); render(); } else syncLabel();
-      if (!syncErr && dirtyDocs().length) syncSoon();
+      if (!syncErr && darf() && dirtyDocs().length) syncSoon();
     });
   }
 
   /* ---------- Dialoge ---------- */
-  function confirmDlg(title, text, ok, fn) {
+  function confirmDlg(title, text, ok, fn, feedback) {
+    $("dcFeedback").hidden = !feedback; $("dcFeedback").value = "";
     $("dcTitle").textContent = title; $("dcText").textContent = text; $("dcOk").textContent = ok;
     $("dcOk").onclick = function () { $("dlgConfirm").close(); fn(); };
     $("dlgConfirm").showModal();
@@ -1389,10 +1420,14 @@ dialog h2 { font-size: 1.2rem; }
     DB.meta.einsatzSel = id; E = get("einsatz", id); log("Einsatz", "Überwachung begonnen" + (ueb ? " (Übung)" : "")); $("startUebung").checked = false; $("startName").value = ""; logSel = id; render();
   });
   $("btnEnde").addEventListener("click", function () {
-    var drin = trupps(E).filter(function (t) { return t.status === "laeuft"; }).length;
+    var id = E.id, drin = trupps(E).filter(function (t) { return t.status === "laeuft"; }).length;
     confirmDlg("Einsatz beenden?", drin ? "Achtung: " + drin + " Trupp(s) noch im Einsatz. Das Protokoll bleibt im Archiv." : "Das Protokoll bleibt im Archiv unter Protokoll.", "Beenden", function () {
-      log("Einsatz", "Überwachung beendet"); put("einsatz", E.id, { closed: true, closedAt: Date.now() }); render(); show("tafel");
-    });
+      var f = $("dcFeedback").value.trim();
+      E = get("einsatz", id); // kann inzwischen auf einem anderen Gerät beendet worden sein, das Feedback bleibt trotzdem erhalten
+      if (f) log("Einsatz", "Feedback: " + f);
+      if (!E.closed) { log("Einsatz", "Überwachung beendet"); put("einsatz", id, { closed: true, closedAt: Date.now() }); }
+      render(); show("tafel");
+    }, true);
   });
   $("bgAn").addEventListener("change", function () {
     DB.meta.bgAlarm = this.checked; persist(); $("bgMsg").textContent = "";
@@ -1569,11 +1604,12 @@ dialog h2 { font-size: 1.2rem; }
           var col = j.docs[c] || {};
           for (var i in col) {
             var x = col[i]; if (!x || !x.d || !x.f) continue;
-            if (merge({ c: c, i: i, d: x.d, f: x.f })) { DB.docs[c][i].dirty = clock(); n++; }
+            if (merge({ c: c, i: i, d: x.d, f: x.f })) n++;
+            DB.docs[c][i].dirty = clock(); // auch Bekanntes hochladen: ein neuer Server hat es noch nicht
           }
         });
         persist(); syncSoon(); render();
-        $("bkMsg").textContent = n ? n + " Einträge übernommen." : "Nichts Neues, alle Einträge waren schon vorhanden.";
+        $("bkMsg").textContent = n ? n + " Einträge übernommen." : "Alle Einträge waren auf diesem Gerät schon vorhanden. Sie werden jetzt mit dem Server abgeglichen.";
       });
     };
     r.readAsText(f);
@@ -1778,30 +1814,31 @@ dialog h2 { font-size: 1.2rem; }
     render(); $("funkText").focus();
   });
   document.querySelectorAll("[data-close]").forEach(function (b) { b.addEventListener("click", function () { b.closest("dialog").close(); }); });
-  $("btnCopy").addEventListener("click", function () {
-    kopieren(protokollText(logSel), $("copyMsg"), "Kopiert.");
-  });
+  $("btnCopy").addEventListener("click", function () { kopieren(protokollText(logSel), $("copyMsg"), "Kopiert."); });
   window.addEventListener("online", function () { syncErr = ""; sync(); });
   window.addEventListener("offline", function () { syncErr = "offline"; syncLabel(); });
-  window.addEventListener("storage", function (e) { if (e.key === LS) { try { DB = JSON.parse(e.newValue); render(); } catch (x) {} } });
+  // Zweiter Tab im selben Browser: dessen Stand übernehmen
+  if (kanal) kanal.onmessage = function (e) { if (e.data && e.data.docs && e.data.meta) { DB = e.data; render(); } };
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake = null; bgPruefen().then(render); render(); sync(); } });
 
   var APP_VERSION = "__APP_VERSION__";
   $("appVersion").textContent = "Version " + (APP_VERSION.indexOf("__") === 0 ? "Entwicklung" : APP_VERSION);
-  persist();
-  tonSetzen(!!DB.meta.ton);
-  show("tafel");
-  render();
-  bgPruefen();
-  setInterval(tick, 1000);
-  // Während eines Einsatzes alle 3 s abgleichen, damit ein Alarm schnell ankommt, sonst alle 10 s
-  var syncZuletzt = 0;
-  setInterval(function () {
-    if (document.hidden) return;
-    var n = Date.now();
-    if (cur() || n - syncZuletzt >= 10000) { syncZuletzt = n; sync(); }
-  }, 3000);
-  sync();
+  laden(function () {
+    persist();
+    tonSetzen(!!DB.meta.ton);
+    show("tafel");
+    render();
+    bgPruefen();
+    setInterval(tick, 1000);
+    // Während eines Einsatzes alle 3 s abgleichen, damit ein Alarm schnell ankommt, sonst alle 10 s
+    var syncZuletzt = 0;
+    setInterval(function () {
+      if (document.hidden) return;
+      var n = Date.now();
+      if (cur() || n - syncZuletzt >= 10000) { syncZuletzt = n; sync(); }
+    }, 3000);
+    sync();
+  });
 })();
 </script>
 </body>
